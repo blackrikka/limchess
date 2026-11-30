@@ -21,6 +21,8 @@ static func _tier_stats(tier: String) -> Array:
 			return [[12, 6, 3], [16, 8, 3], [20, 8, 4], [24, 10, 4]]
 		"mon":
 			return [[4, 2, 2], [6, 3, 3], [8, 3, 3], [9, 4, 3]]
+		"elite":
+			return [[7, 3, 3], [10, 4, 4], [13, 5, 4], [17, 6, 5]]
 	return [[5, 2, 2], [8, 3, 3], [11, 4, 4], [14, 5, 5]]
 
 
@@ -33,6 +35,12 @@ static func _kw_profile(kind: String) -> Array:
 			return [Enums.Keyword.BLEED, [1, 2, 2, 3], [1, 1, 2, 3]]
 		"CHARGE":
 			return [Enums.Keyword.CHARGE, [2, 3, 4, 5], [0, 0, 0, 0]]
+		"RUPTURE":
+			return [Enums.Keyword.RUPTURE, [2, 3, 3, 4], [1, 1, 2, 2]]
+		"TREMOR":
+			return [Enums.Keyword.TREMOR, [2, 3, 4, 5], [1, 1, 2, 2]]
+		"SINKING":
+			return [Enums.Keyword.SINKING, [3, 4, 5, 6], [0, 0, 0, 0]]
 	return [Enums.Keyword.NONE, [0, 0, 0, 0], [0, 0, 0, 0]]
 
 
@@ -51,9 +59,26 @@ static func _specs() -> Array:
 		["w_faust", "c2", "CHARGE", ["충전 주먹", "연쇄 방전", "파우스트 폭풍", "전류 과부하"]],
 		["w_ryoshu", "c3", "CHARGE", ["부채 베기", "정전 베기", "충격파", "료슈의 신호"]],
 		["w_donquixote", "c4", "CHARGE", ["충전 돌격", "전기 풍차", "번개 창", "돈키호테의 뇌격"]],
+		["lcb_gregor", "c1", "RUPTURE", ["파열 주먹", "균열 베기", "파열 연타", "수감자의 폭발"]],
+		["zwei_gregor", "c3", "TREMOR", ["진동 강타", "충격 파동", "지진 연타", "츠바이의 폭발"]],
+		["edgar_heir_gregor", "c4", "SINKING", ["침잠의 창", "그림자 투척", "가문의 침하", "승계자의 심연"]],
 		["boss_nchromer", "boss", "NONE", ["기계 발톱", "광역 포격", "결재 명령", "크로머의 심판"]],
 		["monster_hound", "mon", "NONE", ["물어뜯기", "빠른 발톱", "광분", "울부짖음"]],
 		["monster_thug", "mon", "NONE", ["주먹질", "몽둥이 휘두르기", "난폭한 일격", "폭력의 분노"]],
+		# 적 전용 그레고르 (일반: mon 티어)
+		["monster_g_chief_gregor", "mon", "NONE", ["결재 서류 던지기", "보고 낭독", "대리의 일격", "일등의 호통"]],
+		["monster_ryogopa_assistant_gregor", "mon", "NONE", ["서류 정리", "보조의 가위질", "잡무 돌진", "료고파의 호출"]],
+		["monster_firefist_survivor_gregor", "mon", "BURN", ["불주먹", "그을린 연타", "잔불 펀치", "생존자의 화염"]],
+		["monster_twin_hook_pirate_vice_gregor", "mon", "BLEED", ["갈고리 베기", "쌍갈고리 회전", "해적의 찍기", "부선장의 난도질"]],
+		["monster_heukunhoe_vice_gregor", "mon", "NONE", ["검은 구름 베기", "흑운 찌르기", "부조장의 돌진", "흑운의 일격"]],
+		["monster_rose_spanner_fixer_gregor", "mon", "NONE", ["스패너 던지기", "볼트 발사", "공방 수리 공격", "해결사의 한방"]],
+		["monster_tarae_nest_b2f_gregor", "mon", "NONE", ["타래 채찍", "둥지 쏘기", "실뭉치 묶기", "타래의 조임"]],
+		# 적 전용 그레고르 (엘리트: elite 티어, 3~5코인)
+		["monster_lce_ego_aedd_gregor", "elite", "BURN", ["AEDD 화염 베기", "방화 연속 찌르기", "재의 돌진", "AEDD 폭발"]],
+		["monster_heuksu_sa_gregor", "elite", "BLEED", ["흑수 베기", "사의 연타", "출혈 찌르기", "흑수의 참격"]],
+		["monster_night_awl_capitano_gregor", "elite", "CHARGE", ["송곳 찌르기", "방전 송곳", "카피타노 돌진", "밤의 송곳 폭풍"]],
+		["monster_dawn_office_head_gregor", "elite", "RUPTURE", ["결재 파열", "사무소 균열", "대표의 강타", "새벽 붕괴"]],
+		["monster_lobotomy_lamp_ego_gregor", "elite", "TREMOR", ["램프 강타", "진동 빛줄기", "E.G.O 지진", "램프의 폭발"]],
 	]
 
 

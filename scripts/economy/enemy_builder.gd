@@ -1,6 +1,11 @@
 class_name EnemyBuilder
 extends RefCounted
 ## 적 구성 생성 (static). 적 셀은 x 4..7, y 0..3.
+## 일반 BATTLE: 로스터 + 사냥개/폭력배 + 일반 그레고르(1~2코) 혼합.
+## ELITE: 첫 칸 1체는 엘리트 그레고르(3코, 별 1 — 기본 스탯이 이미 약 1.5배).
+## BOSS: 호위 2체 중 하나는 50% 확률로 엘리트 그레고르.
+
+const BOSS_ELITE_CHANCE := 0.5
 
 
 ## 반환: [{"unit_id":String, "star":int, "gifts":Array, "cell":Vector2i}, ...]
@@ -21,7 +26,8 @@ static func build(floor_no: int, node_col: int, node_type: int) -> Array:
 		cells.shuffle()
 		out.append(_entry(_boss_id(), 1, boss_cell))
 		for i in range(2):
-			out.append(_entry(_pick_unit(pool, col, floor_v), _roll_star(col), cells[i]))
+			var boss_uid: String = _pick_elite() if (i == 1 and randf() < BOSS_ELITE_CHANCE) else _pick_unit(pool, col, floor_v)
+			out.append(_entry(boss_uid, _roll_star(col), cells[i]))
 		return out
 
 	var count: int = clampi(2 + col / 2 + (floor_v - 1) / 2, 2, 8)
@@ -31,7 +37,9 @@ static func build(floor_no: int, node_col: int, node_type: int) -> Array:
 	for i in range(count):
 		var star: int = _roll_star(col)
 		if node_type == Enums.NodeType.ELITE and i == 0:
-			star = maxi(star, 2)
+			# 엘리트 그레고르: 별 1 고정(기본 스탯이 이미 높음).
+			out.append(_entry(_pick_elite(), 1, cells[i]))
+			continue
 		out.append(_entry(_pick_unit(pool, col, floor_v), star, cells[i]))
 	return out
 
@@ -48,6 +56,14 @@ static func _pool(floor_v: int) -> Array[String]:
 	if p.is_empty():
 		p.append("monster_hound")
 	return p
+
+
+## 엘리트 그레고르(monster_, 3코) 한 체를 고른다.
+static func _pick_elite() -> String:
+	var elites: Array[String] = DataRegistry.elite_gregor_ids()
+	if elites.is_empty():
+		return "monster_hound"
+	return elites.pick_random()
 
 
 static func _boss_id() -> String:

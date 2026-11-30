@@ -5,7 +5,22 @@ extends RefCounted
 ## (synergies 인자는 호환을 위해 받지만 현재 사용하지 않는다.)
 
 
+## 팀별 키워드 시너지 보너스(파열/진동/침잠). 키: "rupture" / "tremor" / "sink". 전투 시작마다 초기화.
+static var kw_bonus: Array = [{}, {}]
+
+const RUPTURE_BONUS := [0, 3, 6, 10]
+const TREMOR_BONUS := [0, 1, 2, 3]
+const SINK_BONUS := [0, 2, 4, 6]
+
+
+static func kw_bonus_for(team: int, key: String) -> int:
+	if team < 0 or team > 1:
+		return 0
+	return int((kw_bonus[team] as Dictionary).get(key, 0))
+
+
 static func apply_battle_start(units: Array, _synergies: Dictionary = {}) -> void:
+	kw_bonus = [{}, {}]
 	for team in [0, 1]:
 		var members: Array = []
 		for u in units:
@@ -45,6 +60,14 @@ static func _apply_team(members: Array) -> void:
 	var burn_t := tier_of(_count_keyword(members, Enums.Keyword.BURN))
 	var bleed_t := tier_of(_count_keyword(members, Enums.Keyword.BLEED))
 	var charge_t := tier_of(_count_keyword(members, Enums.Keyword.CHARGE))
+	var rupture_t := tier_of(_count_keyword(members, Enums.Keyword.RUPTURE))
+	var tremor_t := tier_of(_count_keyword(members, Enums.Keyword.TREMOR))
+	var sink_t := tier_of(_count_keyword(members, Enums.Keyword.SINKING))
+	kw_bonus[int(members[0].team)] = {
+		"rupture": RUPTURE_BONUS[rupture_t],
+		"tremor": TREMOR_BONUS[tremor_t],
+		"sink": SINK_BONUS[sink_t],
+	}
 	var liu_on := _count_theme(members, Enums.ThemeTag.LIU) >= 2
 	var la_on := _count_theme(members, Enums.ThemeTag.LAMANCHALAND) >= 2
 	var ws_on := _count_theme(members, Enums.ThemeTag.WSHIP) >= 2

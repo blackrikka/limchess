@@ -1,7 +1,7 @@
 class_name SynergyTable
 extends RefCounted
-## 시너지 데이터 테이블. LCB 1 + 키워드 3 + 테마 3 = 7개(계약서의 "6개"는 나열된 항목 기준으로 7개로 구현).
-## 키워드 임계 [2,4,6], 테마 [2,3], LCB [2,4,6].
+## 시너지 데이터 테이블. LCB 1 + 키워드 6(화상/출혈/충전/파열/진동/침잠) + 테마 5 = 12개.
+## 키워드 임계 [2,4,6], 테마 [2,3], LCB [2,4,6]. 키워드 효과 수치는 StatusComponent/SynergyEffects 참고.
 
 static func build_all() -> Array[SynergyData]:
 	var out: Array[SynergyData] = []
@@ -19,6 +19,16 @@ static func build_all() -> Array[SynergyData]:
 		["라 만차랜드 2: 출혈 대상 처치 시 아군 마나 +15", "라 만차랜드 3: 출혈 대상 처치 시 아군 마나 +30"]))
 	out.append(_make("THEME_WSHIP", "W사", 2, Enums.Keyword.NONE, Enums.ThemeTag.WSHIP, [2, 3],
 		["W사 2: 스킬 방어 무시 +15%", "W사 3: 스킬 방어 무시 +30%"]))
+	out.append(_make("RUPTURE", "파열", 1, Enums.Keyword.RUPTURE, Enums.ThemeTag.NONE, [2, 4, 6],
+		["파열 2: 아군 파열 폭발 피해 +3", "파열 4: 파열 폭발 피해 +6", "파열 6: 파열 폭발 피해 +10"]))
+	out.append(_make("TREMOR", "진동", 1, Enums.Keyword.TREMOR, Enums.ThemeTag.NONE, [2, 4, 6],
+		["진동 2: 아군 진동 스택 +1 추가", "진동 4: 진동 스택 +2 추가", "진동 6: 진동 스택 +3 추가"]))
+	out.append(_make("SINKING", "침잠", 1, Enums.Keyword.SINKING, Enums.ThemeTag.NONE, [2, 4, 6],
+		["침잠 2: 아군 침잠 SP 감소 +2", "침잠 4: 침잠 SP 감소 +4", "침잠 6: 침잠 SP 감소 +6"]))
+	out.append(_make("THEME_ZWEI", "남부 츠바이 협회", 2, Enums.Keyword.NONE, Enums.ThemeTag.ZWEI, [2, 3],
+		["츠바이 2: 경직 임계 상향 (미구현)", "츠바이 3: 경직 임계 추가 상향 (미구현)"]))
+	out.append(_make("THEME_WUTHERING", "에드가 가문", 2, Enums.Keyword.NONE, Enums.ThemeTag.WUTHERING, [2, 3],
+		["가문 2: 침잠 대상 회복 감소 (미구현)", "가문 3: 침잠 대상 회복 감소 강화 (미구현)"]))
 	return out
 
 

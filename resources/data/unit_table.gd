@@ -44,6 +44,22 @@ static func build_roster(skills: Dictionary) -> Array[UnitData]:
 		[Enums.Keyword.CHARGE], 950, 80, 1, 1.1, wship_color, skills, "trait_w_ryoshu"))
 	out.append(_make("w_donquixote", "돈키호테 (W사)", Enums.Sinner.DONQUIXOTE, 4, Enums.ThemeTag.WSHIP,
 		[Enums.Keyword.CHARGE], 1300, 105, 2, 1.0, wship_color, skills, "trait_w_donquixote"))
+
+	# 그레고르 페르소나 (플레이어 3종: 설계 로스터 기준)
+	var rupture_color := Color(0.62, 0.46, 0.22)
+	var zwei_color := Color(0.40, 0.55, 0.45)
+	var edgar_color := Color(0.36, 0.30, 0.52)
+	# LCB 수감자 그레고르 (1코, 빠른 근접, 파열)
+	out.append(_make("lcb_gregor", "LCB 수감자 그레고르", Enums.Sinner.GREGOR, 1, Enums.ThemeTag.NONE,
+		[Enums.Keyword.RUPTURE], 500, 45, 1, 1.8, rupture_color, skills, "trait_lcb_gregor"))
+	# 남부 츠바이 협회 4과 그레고르 (3코, 근접 전열, 진동)
+	var zwei := _make("zwei_gregor", "남부 츠바이 협회 4과 그레고르", Enums.Sinner.GREGOR, 3, Enums.ThemeTag.ZWEI,
+		[Enums.Keyword.TREMOR], 1100, 72, 1, 1.0, zwei_color, skills, "trait_zwei_gregor")
+	zwei.stagger_thresholds.assign([0.6])  # 전열: 경직 임계 상향(버티는 편)
+	out.append(zwei)
+	# 에드가 가문 승계자 그레고르 (4코, 중거리, 침잠)
+	out.append(_make("edgar_heir_gregor", "에드가 가문 승계자 그레고르", Enums.Sinner.GREGOR, 4, Enums.ThemeTag.WUTHERING,
+		[Enums.Keyword.SINKING], 1300, 105, 2, 1.0, edgar_color, skills, "trait_edgar_heir_gregor"))
 	return out
 
 
@@ -59,6 +75,40 @@ static func build_enemies(skills: Dictionary) -> Array[UnitData]:
 		boss_color, skills, "trait_boss_nchromer")
 	boss.stagger_thresholds.assign([0.35, 0.7])
 	out.append(boss)
+	return out
+
+
+## 적 전용 그레고르 12종(상점 제외, id 접두사 monster_). 일반 7종(1~2코) + 엘리트 5종(3코, 몬스터 2종의 약 1.5배).
+static func build_enemy_gregors(skills: Dictionary) -> Array[UnitData]:
+	var out: Array[UnitData] = []
+	var normal_color := Color(0.42, 0.38, 0.34)
+	var elite_color := Color(0.55, 0.12, 0.10)
+	# 일반 (코스트 1: 480/48, 코스트 2: 700/55 — 사냥개·폭력배 수준)
+	out.append(_make("monster_g_chief_gregor", "G사 일등대리 그레고르", -1, 1, Enums.ThemeTag.NONE, [], 480, 48, 1, 1.6,
+		normal_color, skills, "trait_monster_g_chief_gregor"))
+	out.append(_make("monster_ryogopa_assistant_gregor", "료.고.파. 조수 그레고르", -1, 1, Enums.ThemeTag.NONE, [], 480, 48, 1, 1.4,
+		normal_color, skills, "trait_monster_ryogopa_assistant_gregor"))
+	out.append(_make("monster_rose_spanner_fixer_gregor", "장미스패너 공방 해결사 그레고르", -1, 1, Enums.ThemeTag.NONE, [], 480, 48, 2, 1.0,
+		normal_color, skills, "trait_monster_rose_spanner_fixer_gregor"))
+	out.append(_make("monster_firefist_survivor_gregor", "불주먹 사무소 생존자 그레고르", -1, 2, Enums.ThemeTag.NONE,
+		[Enums.Keyword.BURN], 700, 55, 1, 1.2, normal_color, skills, "trait_monster_firefist_survivor_gregor"))
+	out.append(_make("monster_twin_hook_pirate_vice_gregor", "쌍갈고리 해적단 부선장 그레고르", -1, 2, Enums.ThemeTag.NONE,
+		[Enums.Keyword.BLEED], 700, 55, 1, 1.8, normal_color, skills, "trait_monster_twin_hook_pirate_vice_gregor"))
+	out.append(_make("monster_heukunhoe_vice_gregor", "흑운회 부조장 그레고르", -1, 2, Enums.ThemeTag.NONE, [], 700, 55, 1, 1.0,
+		normal_color, skills, "trait_monster_heukunhoe_vice_gregor"))
+	out.append(_make("monster_tarae_nest_b2f_gregor", "오트쿠튀르 르루주 B2F 타래둥지 그레고르", -1, 2, Enums.ThemeTag.NONE, [], 700, 55, 2, 1.0,
+		normal_color, skills, "trait_monster_tarae_nest_b2f_gregor"))
+	# 엘리트 (코스트 3, 약 1.5배 스탯)
+	out.append(_make("monster_lce_ego_aedd_gregor", "LCE E.G.O AEDD 그레고르", -1, 3, Enums.ThemeTag.NONE,
+		[Enums.Keyword.BURN], 1050, 80, 2, 1.0, elite_color, skills, "trait_monster_lce_ego_aedd_gregor"))
+	out.append(_make("monster_heuksu_sa_gregor", "흑수 - 사 그레고르", -1, 3, Enums.ThemeTag.NONE,
+		[Enums.Keyword.BLEED], 1050, 80, 1, 1.0, elite_color, skills, "trait_monster_heuksu_sa_gregor"))
+	out.append(_make("monster_night_awl_capitano_gregor", "밤의 송곳 카피타노 그레고르", -1, 3, Enums.ThemeTag.NONE,
+		[Enums.Keyword.CHARGE], 1050, 80, 2, 1.0, elite_color, skills, "trait_monster_night_awl_capitano_gregor"))
+	out.append(_make("monster_dawn_office_head_gregor", "새벽 사무소 대표 그레고르", -1, 3, Enums.ThemeTag.NONE,
+		[Enums.Keyword.RUPTURE], 1050, 80, 1, 1.0, elite_color, skills, "trait_monster_dawn_office_head_gregor"))
+	out.append(_make("monster_lobotomy_lamp_ego_gregor", "로보토미 E.G.O 램프 그레고르", -1, 3, Enums.ThemeTag.NONE,
+		[Enums.Keyword.TREMOR], 1050, 80, 2, 1.0, elite_color, skills, "trait_monster_lobotomy_lamp_ego_gregor"))
 	return out
 
 
