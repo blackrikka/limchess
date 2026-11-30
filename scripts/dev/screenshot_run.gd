@@ -80,7 +80,7 @@ func _run_persona_shots() -> void:
 	for key in keys:
 		var stars: Array = stars_arg if not stars_arg.is_empty() else _form_stars(String(key))
 		for st in stars:
-			await _pose_board(String(key), int(String(st)))
+			await _pose_board(str(key), int(st))
 	print("PERSONA_SHOTS done")
 	get_tree().quit(0)
 
