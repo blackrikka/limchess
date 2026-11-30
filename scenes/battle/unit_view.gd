@@ -37,7 +37,13 @@ const GAUGE_HINT := 0.7              # 진동 게이지 힌트 표시 임계
 const CHIP_W := 30.0
 const CHIP_H := 11.0
 const CHIP_MAX := 4
-const POPUP_Y := -58.0
+## 팝업 기준점(유닛 원점 기준 y): 플레이트 윗변 바로 위(플레이트 밖). 스킨 유닛은 이름표 위.
+const POPUP_PLATE_Y := -50.0
+const POPUP_SKIN_Y := -108.0
+## 직접 피해 숫자: 흰색, 치명은 노란색 큰 글씨. 키워드 피해는 키워드 색을 살짝 밝혀 어두운 적 배경에서도 읽히게 한다.
+const DMG_COL := Color("#fff6e0")
+const DMG_CRIT_COL := Color("#ffe27a")
+const KW_POPUP_LIGHTEN := 0.25
 const CHIP_KWS := [1, 2, 3, 4, 5, 6, 7]
 
 static var _skin_args_ready := false
@@ -661,7 +667,7 @@ func strike(tgt: Unit, skill: SkillData, heads: bool, power: float, basic: bool,
 	if crit:
 		dmg *= own.crit_mult() + status.crit_overflow_bonus(chance)
 		status.on_crit()
-		_popup("치명!", KeywordRules.CHIP[Enums.Keyword.POISE][1])
+		_popup("치명!", KeywordRules.CHIP[Enums.Keyword.POISE][1], true)
 	if coin_idx == 0 and _banquet(tgt, basic):
 		_popup("연회", LimbusTheme.CRIMSON)
 	# 4. 피해 (보호막 → HP → SP −2 → 경직 누적은 take_damage 내부)
@@ -771,12 +777,13 @@ func take_damage(amount: float, source: Variant = null, info: Dictionary = {}) -
 	# 5) 팝업: 키워드 피해는 키워드 색·접두, 코인은 붉은색 숫자
 	var shown := roundi(dmg)
 	if shown > 0:
+		var crit_hit := bool(info.get("crit", false))
 		if kw > 0:
 			var lab := label if label != "" else str(KeywordRules.POPUP_LABEL.get(kw, ""))
-			var col: Color = KeywordRules.CHIP[kw][1]
-			_popup("%s %d" % [lab, shown], col)
+			var col: Color = (KeywordRules.CHIP[kw][1] as Color).lerp(Color.WHITE, KW_POPUP_LIGHTEN)
+			_popup_num(lab + " ", shown, col, crit_hit)
 		else:
-			_popup(str(shown), LimbusTheme.CRIMSON)
+			_popup_num("", shown, DMG_CRIT_COL if crit_hit else DMG_COL, crit_hit)
 	# 6) 사망 / HP 경직
 	var killer: Variant = credit if has_credit else (source if source is Unit else last_attacker)
 	if hp <= 0.0:
@@ -849,10 +856,21 @@ func start_fade() -> void:
 	tw.tween_callback(queue_free)
 
 
-## 전투 팝업(보드 위). 보드가 없으면 무시한다.
-func _popup(text: String, color: Color) -> void:
-	if board != null and board.has_method("popup"):
-		board.popup(position + Vector2(0.0, POPUP_Y), text, color)
+## 전투 팝업(보드 위, 이 유닛 스택에 쌓인다). 보드가 없으면 무시한다. 숫자 없는 이벤트용.
+func _popup(text: String, color: Color, big: bool = false) -> void:
+	if board != null and board.has_method("popup_unit"):
+		board.popup_unit(self, popup_anchor(), text, -1, color, big)
+
+
+## 숫자 팝업(피해). 같은 유닛·같은 접두가 짧은 간격으로 이어지면 보드가 숫자를 합친다.
+func _popup_num(prefix: String, value: int, color: Color, big: bool = false) -> void:
+	if board != null and board.has_method("popup_unit"):
+		board.popup_unit(self, popup_anchor(), prefix, value, color, big)
+
+
+## 팝업 기준점(유닛 원점 기준). 플레이트 위쪽이며 플레이트 아래로는 내려가지 않는다.
+func popup_anchor() -> Vector2:
+	return Vector2(0.0, POPUP_SKIN_Y if sprite != null else POPUP_PLATE_Y)
 
 
 # ---------- 비주얼 ----------

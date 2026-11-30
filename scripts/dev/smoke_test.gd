@@ -3,6 +3,7 @@ extends Node
 ## 실행: godot --headless --path /home/user/limchess res://scripts/dev/smoke_test.tscn
 ## 검증: 런 시작 → 벤치/3합성 → 상점/리롤/구매 → 라운드 수입 → 시너지 계산 → 적 생성
 ##       → 전투(3배속, battle_finished까지) → 무작위 4v4 전투 20회(매 틱 점유 불변식 검사)
+##       → 키워드 회귀(화상 상한, 합 충전 소모, 시너지 켬/끔 전투 종료, WP-F)
 ##       → 경로 계획기 → 일시정지/배속 키/디버그 치트 → 맵 생성/경로 걷기 → 사건 결과 → Main 전체 흐름.
 ## 종료 코드: 실패가 하나도 없으면 0, 있으면 1.
 
@@ -38,6 +39,7 @@ func _run() -> void:
 	await _test_battle([], [], 0)
 	await _test_battle_setup()
 	await _test_random_battles()
+	_test_keyword_regressions()
 	_test_planner()
 	_test_skins()
 	await _test_playtest_aids()
@@ -86,7 +88,9 @@ func _test_run_and_economy() -> void:
 	check(_gs().gold == gold_before_income + int(inc["total"]), "end_round_income applies total to gold")
 	check(int(inc["total"]) == int(inc["base"]) + int(inc["interest"]) + int(inc["streak"]) + int(inc["synergy"]),
 		"income breakdown sums to total")
-	check(_gs().free_rerolls == rerolls_before + 1, "end_round_income grants one free reroll")
+	# 무료 리롤: 기본 +1, LCB 4(T2) 이상이면 추가 보너스(lcb_reroll). 이 보드는 LCB<4라 보너스 0.
+	check(_gs().free_rerolls == rerolls_before + 1 + int(inc["lcb_reroll"]) and int(inc["lcb_reroll"]) == 0,
+		"end_round_income grants one free reroll (LCB<4: no extra reroll)")
 
 	_gs().record_battle(true)
 	_gs().record_battle(true)
@@ -96,6 +100,24 @@ func _test_run_and_economy() -> void:
 
 	var xp_ok = _gs().xp_buy()
 	check(xp_ok and _gs().bus_xp > 0 or _gs().bus_level > 3, "xp_buy adds experience")
+
+	# LCB 경제 (WP-F 보강): LCB 2 → 수입 +1, 리롤 +1 / LCB 4 → 수입 +2, 리롤 +2(기본 1 + T2 보너스 1)
+	_gs().new_run()
+	_gs().board[0] = {"unit_id": "lcb_meursault", "star": 1, "gifts": []}
+	_gs().board[1] = {"unit_id": "lcb_donquixote", "star": 1, "gifts": []}
+	var r_lcb2: int = _gs().free_rerolls
+	var inc_lcb2: Dictionary = _gs().end_round_income()
+	check(int(inc_lcb2["synergy"]) == 1 and _gs().free_rerolls - r_lcb2 == 1 and int(inc_lcb2["lcb_reroll"]) == 0,
+		"LCB 2 -> income +1, free reroll +1 (no LCB reroll bonus)")
+	_gs().new_run()
+	var lcb4: Array = ["lcb_meursault", "lcb_donquixote", "lcb_heathcliff", "lcb_gregor"]
+	for i in range(lcb4.size()):
+		_gs().board[i] = {"unit_id": lcb4[i], "star": 1, "gifts": []}
+	var r_lcb4: int = _gs().free_rerolls
+	var inc_lcb4: Dictionary = _gs().end_round_income()
+	check(int(inc_lcb4["synergy"]) == 2 and _gs().free_rerolls - r_lcb4 == 2 and int(inc_lcb4["lcb_reroll"]) == 1,
+		"LCB 4 -> income +2, free reroll +2 (base 1 + T2 bonus 1)")
+	_gs().new_run()
 
 
 # ---------------------------------------------------------------- 시너지
@@ -498,6 +520,131 @@ func _test_random_battles() -> void:
 	check(overlap_ticks == 0, "no two alive units share a cell at any tick (%d ticks over %d battles)" % [total_ticks, battles])
 	check(reg_errors == 0, "every alive unit is registered on its own cell at every tick")
 	print("  info  total ticks %d, passing-through-ally ticks %d, player wins %d/%d" % [total_ticks, passing_ticks, wins, battles])
+
+
+# ---------------------------------------------------------------- 키워드 회귀 (WP-F)
+
+func _test_keyword_regressions() -> void:
+	print("[keyword regressions: burn cap / clash charge / synergy on-off finish]")
+	_test_burn_cap_unit()
+	_test_burn_cap_battle()
+	_test_clash_charge_consumption()
+	_test_synergy_on_off_finish()
+
+
+## 화상 상한(P1 회귀): 기본 p 10 · c 10, 화상 T2면 p 15, 틱 주기 0.5초.
+func _test_burn_cap_unit() -> void:
+	var u := Unit.new()
+	u.setup(_dr().get_unit("lcb_meursault"), 1, 1, [], {})
+	u.status.apply(Enums.Keyword.BURN, 50, 50)
+	check(u.status.get_potency(Enums.Keyword.BURN) == 10 and u.status.get_count(Enums.Keyword.BURN) == 10,
+		"burn cap: p 50 / c 50 applied -> p 10 / c 10 (no synergy)")
+	u.status.clear(Enums.Keyword.BURN)
+	var ctx := TeamSynergy.neutral(0)
+	ctx.kw_tier[Enums.Keyword.BURN] = 2
+	u.status.foe_ctx = ctx
+	u.status.apply(Enums.Keyword.BURN, 50, 50)
+	check(u.status.get_potency(Enums.Keyword.BURN) == 15 and is_equal_approx(ctx.burn_interval(), 0.5),
+		"burn cap: burn T2 -> p cap 15, tick interval 0.5s")
+	u.free()
+
+
+## 화상 상한을 실제 전투 30초 동안 매 틱 검사한다(시너지 켬: 상한 15, 끔: 상한 10).
+func _test_burn_cap_battle() -> void:
+	for synergy_on in [true, false]:
+		var ps := [
+			{"unit_id": "lcb_meursault", "star": 1, "gifts": [], "cell": Vector2i(2, 0)},
+			{"unit_id": "liu_gregor", "star": 1, "gifts": [], "cell": Vector2i(2, 1)},
+			{"unit_id": "liu_ishmael", "star": 1, "gifts": [], "cell": Vector2i(2, 2)},
+			{"unit_id": "liu_roja", "star": 1, "gifts": [], "cell": Vector2i(1, 1)},
+		]
+		var es := [
+			{"unit_id": "monster_thug", "star": 1, "gifts": [], "cell": Vector2i(5, 0)},
+			{"unit_id": "monster_thug", "star": 1, "gifts": [], "cell": Vector2i(5, 1)},
+			{"unit_id": "monster_thug", "star": 1, "gifts": [], "cell": Vector2i(5, 2)},
+			{"unit_id": "monster_thug", "star": 1, "gifts": [], "cell": Vector2i(6, 1)},
+		]
+		var mods: Dictionary = {} if synergy_on else {"synergy_disable": true}
+		var board := BattleBoard.new()
+		get_tree().root.add_child(board)
+		var seen := {"over": 0, "max_p": 0}
+		board.tick_hook = func() -> void:
+			for e in board.units:
+				if not is_instance_valid(e) or not e.alive or e.team != 1:
+					continue
+				var p: int = e.status.get_potency(Enums.Keyword.BURN)
+				var cap: int = e.status.foe_ctx.p_cap(Enums.Keyword.BURN)
+				seen["max_p"] = maxi(int(seen["max_p"]), p)
+				if p > cap:
+					seen["over"] = int(seen["over"]) + 1
+		seed(5150)
+		board.start(ps, es, mods)
+		while board.running and board.elapsed < 30.0:
+			board.step((1.0 / 30.0) * Engine.time_scale)
+		var label := "synergy on (cap 15)" if synergy_on else "synergy off (cap 10)"
+		var cap_limit := 15 if synergy_on else 10
+		check(int(seen["over"]) == 0 and int(seen["max_p"]) > 0 and int(seen["max_p"]) <= cap_limit,
+			"burn p never exceeds cap over 30s, %s (max p seen %d)" % [label, int(seen["max_p"])])
+		board.debug_force_result(false)
+		board.queue_free()
+
+
+## 합 승자만 충전을 소모해 위력에 반영하고(×1.30 @10), 패자는 충전을 보존한다(P4 회귀).
+func _test_clash_charge_consumption() -> void:
+	for winner_is_a in [true, false]:
+		var board := BattleBoard.new()
+		get_tree().root.add_child(board)
+		board.start([{"unit_id": "lcb_heathcliff", "star": 1, "gifts": [], "cell": Vector2i(2, 1)}],
+			[{"unit_id": "monster_thug", "star": 1, "gifts": [], "cell": Vector2i(5, 1)}],
+			{"synergy_disable": true})
+		var a: Unit = board.units[0]
+		var b: Unit = board.units[1]
+		a.status.apply(Enums.Keyword.CHARGE, 10, 0)
+		var cm: ClashManager = board.clash
+		cm._start(a, b)
+		cm._sum_a = 1e9 if winner_is_a else 0.0
+		cm._sum_b = 0.0 if winner_is_a else 1e9
+		cm._resolve()
+		if winner_is_a:
+			var st: SkillState = a.machine.states[&"skill"]
+			check(a.status.charge() == 0 and a.last_charge_used == 10,
+				"clash win: winner consumes its 10 charge on resolve")
+			check(is_equal_approx(st._power, 1.3), "clash win: winner skill power x1.30 from consumed charge (got %.3f)" % st._power)
+		else:
+			check(a.status.charge() == 10 and a.last_charge_used == 0,
+				"clash loss: loser keeps its charge (no consumption)")
+		board.debug_force_result(false)
+		board.queue_free()
+
+
+## 시너지 켬/끔 무작위 4v4가 모두 제한 시간 안에 끝난다(같은 편성·같은 시드, 8쌍).
+func _test_synergy_on_off_finish() -> void:
+	var pairs := 8
+	var ok := {"on": 0, "off": 0}
+	var worst := 0.0
+	for i in range(pairs):
+		seed(8800 + i)
+		var ps := _random_setup(0, 4)
+		var es := _random_setup(1, 4)
+		for mode in ["on", "off"]:
+			seed(8800 + i + 500)
+			var board := BattleBoard.new()
+			get_tree().root.add_child(board)
+			var mods: Dictionary = {"synergy_disable": true} if mode == "off" else {}
+			board.start(ps, es, mods)
+			var ticks := 0
+			while board.running and ticks < 6000:
+				board.step((1.0 / 60.0) * Engine.time_scale)
+				ticks += 1
+			if board.is_finished() and board.elapsed <= BattleBoard.TIMEOUT + 0.5:
+				ok[mode] = int(ok[mode]) + 1
+			worst = maxf(worst, board.elapsed)
+			board.debug_force_result(false)
+			board.queue_free()
+	Engine.time_scale = 1.0
+	check(int(ok["on"]) == pairs, "synergy on: %d/%d random 4v4 battles finish within timeout" % [int(ok["on"]), pairs])
+	check(int(ok["off"]) == pairs, "synergy off: %d/%d random 4v4 battles finish within timeout" % [int(ok["off"]), pairs])
+	check(worst <= BattleBoard.TIMEOUT + 0.5, "all on/off battles end by %.0fs (worst %.1fs)" % [BattleBoard.TIMEOUT, worst])
 
 
 # ---------------------------------------------------------------- 경로 계획 / 플레이테스트 보조

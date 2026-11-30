@@ -5,7 +5,10 @@ extends Node
 ##
 ## 실행 (저장소 루트, 인자는 -- 뒤에):
 ##   godot --headless --path . res://scripts/dev/autoplay_bot.tscn -- --runs=30 --seed=1
-## 출력: 노드 종류별 승률, 평균 도달 깊이, 보스 승률, 종료 시 단테 체력, 구매/승률 상위·하위 유닛, 오류 수.
+##   godot --headless --path . res://scripts/dev/autoplay_bot.tscn -- --runs=30 --seed=1 --synergy=off
+## --synergy=off: 모든 전투에 battle_modifiers["synergy_disable"]=true (양 팀 키워드·테마·LCB·시계 공명 끔).
+## 출력: 노드 종류별 승률, 평균 도달 깊이, 보스 승률, 종료 시 단테 체력, 구매/승률 상위·하위 유닛,
+##       팀별 키워드 피해 비중(전 전투 합산), 오류 수.
 
 const SIM_DT := 1.0 / 60.0
 const BATTLE_SPEED := 3.0
@@ -23,13 +26,18 @@ var _seed_base := 1
 var _main: Main = null
 var _errors: Array[String] = []
 var _verbose := false
+## --synergy=off 이면 모든 전투에 synergy_disable을 건다(사건 변조와 공존).
+var _synergy_off := false
 
 var _stats: Dictionary = {
 	"runs": 0, "wins": 0, "end_hp_sum": 0.0, "end_hp_win_sum": 0.0, "depth_sum": 0.0,
 	"node_fights": {}, "boss_attempts": 0, "boss_wins": 0,
 	"picks": {}, "units": {}, "lost_depth": {}, "stuck": 0, "nodes": 0,
 	"events": 0, "rests": 0, "battles": 0, "ticks": 0,
+	"dmg": {0: {}, 1: {}},
 }
+
+const KW_NAMES := {1: "BURN", 2: "BLEED", 3: "TREMOR", 4: "RUPTURE", 5: "SINKING", 6: "POISE", 7: "CHARGE"}
 
 
 func _ready() -> void:
@@ -40,6 +48,10 @@ func _ready() -> void:
 			_seed_base = int(a.substr(7))
 		elif a == "--verbose":
 			_verbose = true
+		elif a == "--synergy=off":
+			_synergy_off = true
+		elif a == "--synergy=on":
+			_synergy_off = false
 	call_deferred("_run")
 
 
@@ -147,6 +159,8 @@ func _do_battle(col: int, t: int) -> String:
 		_error("battle: empty board at node col %d" % col)
 		return "stuck"
 	var enemy_setup: Array = EnemyBuilder.build(GameState.floor_index, col, t)
+	if _synergy_off:
+		GameState.battle_modifiers["synergy_disable"] = true
 	_main._start_battle({"player_setup": player_setup, "enemy_setup": enemy_setup})
 	var board: BattleBoard = _main.get("_battle")
 	board.speed_scale = BATTLE_SPEED
@@ -160,6 +174,7 @@ func _do_battle(col: int, t: int) -> String:
 		return "stuck"
 	_stats["battles"] = int(_stats["battles"]) + 1
 	var won := board.result_won
+	_add_damage(board.damage_report())
 	if _verbose:
 		var pa := 0
 		var ea := 0
@@ -198,6 +213,17 @@ func _do_battle(col: int, t: int) -> String:
 	if t == Enums.NodeType.BOSS and won:
 		return "victory"
 	return "won" if won else "lost"
+
+
+## 팀별 피해 기록(damage_report)을 전 전투에 걸쳐 합산한다. 키: "direct" 또는 Keyword 정수.
+func _add_damage(rep: Dictionary) -> void:
+	var dt: Dictionary = _stats["dmg"]
+	for team in [0, 1]:
+		var row: Dictionary = rep.get(team, {})
+		var acc: Dictionary = dt.get(team, {})
+		for k in row:
+			acc[k] = float(acc.get(k, 0.0)) + float(row[k])
+		dt[team] = acc
 
 
 func _player_setup() -> Array:
@@ -484,5 +510,21 @@ func _print_report(secs: float) -> void:
 	urows.sort_custom(func(a, b): return a[0] > b[0])
 	for row in urows:
 		print("  %-22s %4d battles  win %5.1f%%" % [row[2], row[1], row[0]])
+	print("[damage share by keyword, all battles] synergy %s" % ("OFF" if _synergy_off else "ON"))
+	var dt: Dictionary = _stats["dmg"]
+	for team in [0, 1]:
+		var acc: Dictionary = dt.get(team, {})
+		var total := 0.0
+		for k in acc:
+			total += float(acc[k])
+		var parts: Array = []
+		for k in acc:
+			var name: String = "direct" if typeof(k) == TYPE_STRING else String(KW_NAMES.get(int(k), str(k)))
+			parts.append([100.0 * float(acc[k]) / maxf(1.0, total), name])
+		parts.sort_custom(func(a, b): return a[0] > b[0])
+		var out: Array = []
+		for part in parts:
+			out.append("%s %.1f%%" % [part[1], part[0]])
+		print("  %-6s total %10.0f dmg: %s" % ["player" if team == 0 else "enemy", total, ", ".join(PackedStringArray(out))])
 	print("script errors flagged by bot: %d" % _errors.size())
 	print("==== END REPORT ====")

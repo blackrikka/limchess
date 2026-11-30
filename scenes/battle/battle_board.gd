@@ -8,8 +8,17 @@ signal battle_finished(player_won: bool)
 
 const TIMEOUT := 60.0
 const RESULT_DELAY := 1.6
-const POPUP_LIFE := 0.9
-const POPUP_RISE := 34.0
+## 팝업 연출(실시간 초 기준, 배속과 무관): 수명, 같은 유닛 세로 간격(최소), 가로 흔들림(±),
+## 수명 동안 추가로 떠오르는 거리, 같은 키워드·같은 유닛 병합 창, 유닛당 동시 표시 상한, 보드 전체 상한.
+const POPUP_LIFE := 1.0
+const POPUP_LANE := 18.0
+const POPUP_JITTER := 14.0
+const POPUP_RISE := 14.0
+const POPUP_MERGE_WINDOW := 0.25
+const POPUP_CAP := 5
+const POPUP_MAX_TOTAL := 90
+## 같은 열(x) 유닛의 팝업 기준점을 찾을 때 쓰는 허용 범위(유닛 위쪽 px).
+const POPUP_LEGACY_RANGE := Vector2(-120.0, 0.0)
 ## 1/2/3 키 → 배속.
 const SPEED_KEYS := {KEY_1: 1.0, KEY_2: 2.0, KEY_3: 3.0}
 ## W사 T2 순간이동 쿨(유닛당, 전투 시간 기준).
@@ -36,7 +45,12 @@ var _home := Vector2.ZERO
 var _shake_t := 0.0
 var _shake_len := 0.0
 var _shake_amp := 0.0
+## 팝업 목록(생성 순서). 각 항목은 Dictionary: unit, rel, pos, prefix, value, text, color, big, jx, lift, age, end, pulse, hit, seq.
 var _popups: Array = []
+## 팝업 전용 드로잉 노드(유닛보다 위에 그린다). 팝업 시계는 실시간 delta 누적이다.
+var _pop_view: Node2D = null
+var _pop_clock := 0.0
+var _pop_seq := 0
 var _ui: CanvasLayer = null
 var _time_label: Label = null
 var _banner: Label = null
@@ -93,6 +107,11 @@ func _ensure_ready() -> void:
 		clash = ClashManager.new()
 		clash.board = self
 		add_child(clash)
+	if _pop_view == null:
+		_pop_view = Node2D.new()
+		_pop_view.z_index = 100
+		add_child(_pop_view)
+		_pop_view.draw.connect(_draw_popups.bind(_pop_view))
 	if _ui == null:
 		_build_ui()
 
@@ -540,35 +559,110 @@ func damage_report() -> Dictionary:
 	return out
 
 
-## 데미지 팝업. 같은 자리에 쌓이지 않도록 위치를 무작위로 흩고, 각자 다른 속도로 떠오른다.
+## 위치만 주는 팝업(호환용). pos가 어떤 유닛의 팝업 기준점(유닛 위치 + 같은 열 위쪽 오프셋)이면 그 유닛에 붙인다.
+## 찾지 못하면 고정 위치 팝업으로 남는다(스택 없음).
 func popup(pos: Vector2, text: String, color: Color) -> void:
-	# 후보 여러 개 중 살아있는 팝업과 가장 멀리 떨어진 자리를 고른다(같은 자리에 쌓이지 않게).
-	var best := pos
-	var best_d := -1.0
-	for i in range(10):
-		var cand := pos + Vector2(randf_range(-48.0, 48.0), randf_range(-26.0, 10.0))
-		var nearest := INF
-		for p in _popups:
-			nearest = minf(nearest, cand.distance_to(Vector2(p["pos"])))
-		if nearest > best_d:
-			best_d = nearest
-			best = cand
-	_popups.append({"pos": best, "vx": randf_range(-14.0, 14.0),
-		"text": text, "color": color, "t": 0.0})
+	var u := _unit_for_anchor(pos)
+	if u != null:
+		popup_unit(u, pos - u.position, text, -1, color)
+	else:
+		popup_unit(null, pos, text, -1, color)
+
+
+## 유닛 팝업의 단일 진입점. rel은 유닛 원점 기준 오프셋(플레이트 위쪽)이다.
+## value < 0 이면 텍스트만(병합 안 함). value >= 0 이면 prefix + 숫자이며, 같은 유닛·같은 prefix 팝업이
+## POPUP_MERGE_WINDOW초 안에 있으면 숫자를 합쳐 하나로 만든다(예: "출혈 36"). big은 큰 글씨(치명).
+func popup_unit(unit: Node2D, rel: Vector2, prefix: String, value: int, color: Color, big: bool = false) -> void:
+	var has_unit := unit != null and is_instance_valid(unit)
+	var uid := unit.get_instance_id() if has_unit else 0
+	if has_unit and value >= 0:
+		for i in range(_popups.size() - 1, -1, -1):
+			var p: Dictionary = _popups[i]
+			if int(p["uid"]) != uid or String(p["prefix"]) != prefix or int(p["value"]) < 0:
+				continue
+			if _pop_clock - float(p["hit"]) > POPUP_MERGE_WINDOW:
+				continue
+			p["value"] = int(p["value"]) + value
+			p["text"] = prefix + str(p["value"])
+			if big and not bool(p["big"]):
+				p["big"] = true
+				p["color"] = color
+			p["hit"] = _pop_clock
+			p["pulse"] = 1.0
+			return
+	_pop_seq += 1
+	var base: Vector2 = unit.position if has_unit else Vector2.ZERO
+	_popups.append({
+		"unit": unit if has_unit else null,
+		"uid": uid,
+		"rel": rel,
+		"pos": base + rel,
+		"prefix": prefix,
+		"value": value,
+		"text": prefix + str(value) if value >= 0 else prefix,
+		"color": color,
+		"big": big,
+		"jx": randf_range(-POPUP_JITTER, POPUP_JITTER),
+		"lift": 0.0,
+		"age": 0.0,
+		"end": POPUP_LIFE,
+		"pulse": 0.0,
+		"hit": _pop_clock,
+		"seq": _pop_seq,
+	})
+	if _popups.size() > POPUP_MAX_TOTAL:
+		_popups.remove_at(0)
+
+
+## 팝업 기준점(popup 호환)에 해당하는 유닛: 같은 열(|dx|<2)이고 기준점이 유닛 위쪽 범위 안인 유닛 중 가장 아래 것.
+func _unit_for_anchor(pos: Vector2) -> Node2D:
+	var best: Node2D = null
+	for u in units:
+		if not is_instance_valid(u):
+			continue
+		var dy: float = pos.y - u.position.y
+		if absf(pos.x - u.position.x) >= 2.0 or dy < POPUP_LEGACY_RANGE.x or dy > POPUP_LEGACY_RANGE.y:
+			continue
+		if best == null or u.position.y > best.position.y:
+			best = u
+	return best
 
 
 # ---------- 연출 / UI ----------
 
 func _update_popups(delta: float) -> void:
+	_pop_clock += delta
 	if _popups.is_empty():
+		if _pop_view != null:
+			_pop_view.queue_redraw()
 		return
 	var keep: Array = []
 	for p in _popups:
-		p["t"] = float(p["t"]) + delta
-		p["pos"] = Vector2(p["pos"]) + Vector2(float(p["vx"]), -POPUP_RISE) * delta
-		if float(p["t"]) < POPUP_LIFE:
+		p["age"] = float(p["age"]) + delta
+		p["pulse"] = maxf(0.0, float(p["pulse"]) - delta * 4.0)
+		var u: Variant = p["unit"]
+		if u != null and is_instance_valid(u):
+			p["pos"] = Vector2(u.position) + Vector2(p["rel"])
+		if float(p["age"]) < float(p["end"]):
 			keep.append(p)
 	_popups = keep
+	# 유닛별 세로 레인: 가장 최근 것이 맨 아래(레인 0), 이전 것일수록 레인 간격만큼 위로. 상한 밖은 빨리 사라진다.
+	var groups: Dictionary = {}
+	for p in _popups:
+		var key: int = int(p["uid"]) if int(p["uid"]) != 0 else -int(p["seq"])
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(p)
+	for key in groups:
+		var g: Array = groups[key]
+		g.sort_custom(func(a, b): return int(a["seq"]) > int(b["seq"]))
+		for i in range(g.size()):
+			var p: Dictionary = g[i]
+			p["lift"] = -POPUP_LANE * float(i)
+			if i >= POPUP_CAP:
+				p["end"] = minf(float(p["end"]), float(p["age"]) + 0.2)
+	if _pop_view != null:
+		_pop_view.queue_redraw()
 
 
 func _update_ui() -> void:
@@ -609,12 +703,24 @@ func _draw() -> void:
 		draw_polyline(pts, LimbusTheme.GOLD, 3.0)
 		draw_polyline(pts, Color(1, 1, 1, 0.6), 1.0)
 
-	# 데미지 팝업
+## 데미지 팝업 드로잉(_pop_view의 draw 신호에서 호출). cv는 팝업 노드이므로 그리기도 cv에 한다.
+func _draw_popups(cv: CanvasItem) -> void:
+	if _popups.is_empty():
+		return
+	var fnt: Font = ThemeDB.fallback_font
 	for p in _popups:
-		var a := clampf(1.0 - float(p["t"]) / POPUP_LIFE, 0.0, 1.0)
-		var c: Color = p["color"]
-		var pp: Vector2 = Vector2(p["pos"])
-		# 텍스트 상자를 중심 정렬(폭 80)해 유닛 중심 위에 놓는다.
-		draw_string_outline(fnt, pp + Vector2(-40.0, 0.0), String(p["text"]), HORIZONTAL_ALIGNMENT_CENTER, 80.0, 20,
-			3, Color(0, 0, 0, a * 0.8))
-		draw_string(fnt, pp + Vector2(-40.0, 0.0), String(p["text"]), HORIZONTAL_ALIGNMENT_CENTER, 80.0, 20, Color(c.r, c.g, c.b, a))
+		var f := clampf(float(p["age"]) / float(p["end"]), 0.0, 1.0)
+		# 앞 60%는 불투명, 이후 선형으로 사라진다.
+		var a := 1.0 if f < 0.6 else clampf(1.0 - (f - 0.6) / 0.4, 0.0, 1.0)
+		if a <= 0.0:
+			continue
+		var text: String = p["text"]
+		var size := 18 if bool(p["big"]) else 15
+		var c: Color = (p["color"] as Color).lerp(Color.WHITE, float(p["pulse"]) * 0.5)
+		var w := fnt.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		# 텍스트 가운데 정렬. 기준선은 레인 높이에서 위로 떠오르며 흐려진다.
+		var pos: Vector2 = Vector2(p["pos"]) + Vector2(float(p["jx"]), float(p["lift"]) - POPUP_RISE * f)
+		var at := Vector2(pos.x - w * 0.5, pos.y)
+		cv.draw_string(fnt, at + Vector2(1.5, 2.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0, 0, 0, 0.55 * a))
+		cv.draw_string_outline(fnt, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color(0, 0, 0, 0.9 * a))
+		cv.draw_string(fnt, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(c.r, c.g, c.b, a))
