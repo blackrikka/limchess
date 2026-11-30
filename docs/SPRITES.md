@@ -73,6 +73,32 @@ python3 -I tools/import_sprites.py --src <폴더> --contact-sheets <시트 저�
 
 `skins.json`은 `{ "unit_id": "persona_key" }` 형태이며, `unit_id`가 있는 항목으로만 만들어집니다.
 
+## 현재 매핑 (persona 17종)
+
+| 폴더 이름 | persona_key | unit_id | 구분 |
+|---|---|---|---|
+| 에드가 가문 승계자 그레고르 | `edgar_heir_gregor` | `edgar_heir_gregor` | 플레이어 |
+| 라만차랜드 신부 그레고르 | `lamancha_priest_gregor` | `gregor_priest` | 플레이어 |
+| LCB 수감자 그레고르 | `lcb_gregor` | `lcb_gregor` | 플레이어 |
+| 남부 리우 협회 6과 그레고르 | `liu6_gregor` | `liu_gregor` | 플레이어 |
+| 새벽 사무소 대표 그레고르 | `dawn_office_head_gregor` | `monster_dawn_office_head_gregor` | 적 전용 |
+| 불주먹 사무소 생존자 그레고르 | `firefist_survivor_gregor` | `monster_firefist_survivor_gregor` | 적 전용 |
+| G사 일등대리 그레고르 | `g_chief_gregor` | `monster_g_chief_gregor` | 적 전용 |
+| 흑수 - 사 그레고르 | `heuksu_sa_gregor` | `monster_heuksu_sa_gregor` | 적 전용 |
+| 흑운회 부조장 그레고르 | `heukunhoe_vice_gregor` | `monster_heukunhoe_vice_gregor` | 적 전용 |
+| LCE E.G.O AEDD 그레고르 | `lce_ego_aedd_gregor` | `monster_lce_ego_aedd_gregor` | 적 전용 |
+| 로보토미 E.G.O 램프 그레고르 | `lobotomy_lamp_ego_gregor` | `monster_lobotomy_lamp_ego_gregor` | 적 전용 |
+| 밤의 송곳 카피타노 그레고르 | `night_awl_capitano_gregor` | `monster_night_awl_capitano_gregor` | 적 전용 |
+| 장미스패너 공방 해결사 그레고르 | `rose_spanner_fixer_gregor` | `monster_rose_spanner_fixer_gregor` | 적 전용 |
+| 료.고.파. 조수 그레고르 | `ryogopa_assistant_gregor` | `monster_ryogopa_assistant_gregor` | 적 전용 |
+| 오트쿠튀르 르루주 B2F 타래둥지 그레고르 | `tarae_nest_b2f_gregor` | `monster_tarae_nest_b2f_gregor` | 적 전용 |
+| 쌍갈고리 해적단 부선장 그레고르 | `twin_hook_pirate_vice_gregor` | `monster_twin_hook_pirate_vice_gregor` | 적 전용 |
+| 남부 츠바이 협회 4과 그레고르 | `zwei4_gregor` | `zwei_gregor` | 플레이어 |
+
+- 플레이어 유닛 3종(`lcb_gregor`, `zwei_gregor`, `edgar_heir_gregor`)은 로스터에 추가된 신규 유닛입니다. 나머지 `liu_gregor`, `gregor_priest`는 기존 유닛입니다.
+- `monster_*`는 적 전용 유닛(상점 제외)입니다. 유닛 ID와 persona 매핑은 `tools/persona_map.json`이 기준입니다.
+- 한 유닛에는 persona 하나만 연결합니다. 폼(II/III)은 같은 폴더 안에서 처리합니다.
+
 ## 출력 구조
 
 ```

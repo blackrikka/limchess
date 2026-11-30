@@ -1,7 +1,8 @@
 class_name UnitTable
 extends RefCounted
 ## 유닛 데이터 테이블. skills는 SkillTable.build_all() 결과를 넘긴다.
-## build_roster(): 플레이어 로스터 12종(상점 판매 대상). build_enemies(): 몬스터 2종 + 보스.
+## build_roster(): 플레이어 로스터 15종(상점 판매 대상). build_enemies(): 몬스터 2종 + 보스.
+## build_enemy_gregors(): 적 전용 그레고르 12종(monster_ 접두사, 상점 제외).
 ## 스탯 가이드(1성): 1코 500/45, 2코 700/60, 3코 950/80, 4코 1300/105 (HP/ATK).
 
 static func build_roster(skills: Dictionary) -> Array[UnitData]:
