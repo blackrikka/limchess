@@ -16,3 +16,9 @@ extends Resource
 @export var count_apply: int = 0
 ## 각 코인 타격의 애니메이션 내 정규화 시점(0..1). 길이 = coin_count.
 @export var hit_frames: Array[float] = []
+## 키워드 부여 규칙(KeywordRules.Trigger 값): 0 EVERY 적중 코인마다, 1 HEADS 앞면 코인만, 2 LAST 행동당 마지막 코인에만.
+@export var kw_trigger: int = 0
+## true면 마지막 코인 적중 후 대상에게 진동 폭발(TREMOR 유닛 s2/s3/u4).
+@export var burst: bool = false
+## true면 침잠 T3 '침잠 쇄도' 대상 스킬(SINKING 유닛 s2/s3/u4). 마지막 코인에 쇄도 발동.
+@export var surge: bool = false
