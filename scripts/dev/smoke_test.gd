@@ -1,0 +1,400 @@
+extends Node
+## 헤드리스 스모크 테스트.
+## 실행: godot --headless --path /home/user/limchess res://scripts/dev/smoke_test.tscn
+## 검증: 런 시작 → 벤치/3합성 → 상점/리롤/구매 → 라운드 수입 → 시너지 계산 → 적 생성
+##       → 전투(3배속, battle_finished까지) → 맵 생성/경로 걷기 → 사건 결과 → Main 전체 흐름.
+## 종료 코드: 실패가 하나도 없으면 0, 있으면 1.
+
+const BATTLE_TIMEOUT_SEC = 120.0
+
+var _passes = 0
+var _fails = 0
+
+
+func _ready() -> void:
+	call_deferred("_run")
+
+
+func check(cond: bool, msg: String) -> void:
+	if cond:
+		_passes += 1
+		print("  PASS  %s" % msg)
+	else:
+		_fails += 1
+		print("  FAIL  %s" % msg)
+
+
+func _run() -> void:
+	await get_tree().process_frame
+	print("== smoke test start")
+	_test_run_and_economy()
+	_test_synergy()
+	_test_enemy_builder()
+	_test_events_and_gifts()
+	_test_map_walk()
+	await _test_battle([], [], 0)
+	await _test_battle_setup()
+	await _test_main_flow()
+	print("== result: %d passed, %d failed" % [_passes, _fails])
+	get_tree().quit(1 if _fails > 0 else 0)
+
+
+# ---------------------------------------------------------------- 런 / 경제
+
+func _test_run_and_economy() -> void:
+	print("[run / economy]")
+	_gs().new_run()
+	check(_gs().gold == 5 and _gs().dante_hp == 100, "new_run resets gold and dante hp")
+	check(_gs().bench.size() == 9 and _gs().board.size() == 16, "slot arrays sized 9 bench / 16 board")
+
+	for i in range(3):
+		_gs().add_unit_to_bench("liu_gregor", 1)
+	var stars: Array = []
+	for inst in _gs().bench:
+		if inst != null and inst["unit_id"] == "liu_gregor":
+			stars.append(inst["star"])
+	check(stars == [2], "3x liu_gregor auto-merged into one star-2 unit")
+
+	_gs().add_gold(30)
+	var shop: Array = ShopLogic.roll_shop(_gs().bus_level)
+	check(shop.size() == 5, "shop rolls 5 slots")
+
+	var before_gold = _gs().gold
+	check(ShopLogic.reroll() and _gs().gold == before_gold - 2, "paid reroll costs 2 gold")
+	_gs().free_rerolls = 1
+	before_gold = _gs().gold
+	check(ShopLogic.reroll() and _gs().gold == before_gold and _gs().free_rerolls == 0,
+		"free reroll costs 0 and decrements free_rerolls")
+
+	_gs().shop[0] = "w_faust"
+	var bench_before = _gs().bench.filter(func(x): return x != null).size()
+	check(ShopLogic.buy(0), "buy shop slot 0 succeeds")
+	check(_gs().bench.filter(func(x): return x != null).size() == bench_before + 1,
+		"bought unit lands on bench")
+	check(_gs().shop[0] == null, "bought shop slot is emptied")
+
+	var gold_before_income = _gs().gold
+	var rerolls_before = _gs().free_rerolls
+	var inc: Dictionary = _gs().end_round_income()
+	check(_gs().gold == gold_before_income + int(inc["total"]), "end_round_income applies total to gold")
+	check(int(inc["total"]) == int(inc["base"]) + int(inc["interest"]) + int(inc["streak"]) + int(inc["synergy"]),
+		"income breakdown sums to total")
+	check(_gs().free_rerolls == rerolls_before + 1, "end_round_income grants one free reroll")
+
+	_gs().record_battle(true)
+	_gs().record_battle(true)
+	check(_gs().win_streak == 2, "record_battle win increments streak")
+	_gs().record_battle(false)
+	check(_gs().win_streak == 0 and _gs().lose_streak == 1, "record_battle loss resets win streak")
+
+	var xp_ok = _gs().xp_buy()
+	check(xp_ok and _gs().bus_xp > 0 or _gs().bus_level > 3, "xp_buy adds experience")
+
+
+# ---------------------------------------------------------------- 시너지
+
+func _test_synergy() -> void:
+	print("[synergy]")
+	_gs().new_run()
+	var ids = ["lcb_meursault", "liu_gregor", "liu_ishmael", "liu_roja"]
+	for i in range(ids.size()):
+		_gs().board[i] = {"unit_id": ids[i], "star": 1, "gifts": []}
+	var syn: Dictionary = _gs().compute_synergies()
+	check(syn["BURN"]["count"] == 4 and syn["BURN"]["tier"] == 4, "4 burn units -> BURN count 4 tier 4")
+	check(syn["THEME_LIU"]["count"] == 3 and syn["THEME_LIU"]["tier"] == 3, "3 LIU units -> THEME_LIU tier 3")
+	check(syn["LCB"]["count"] == 1 and syn["LCB"]["tier"] == 0, "1 LCB -> inactive")
+
+	var hud = SynergyHUD.new()
+	get_tree().root.add_child(hud)
+	hud.refresh()
+	check(SynergyHUD._reached_count(_dr().get_synergy("BURN"), 4) == 2, "HUD reached count for 4 burn = 2 thresholds")
+	check(hud.get_child_count() >= 2, "SynergyHUD builds rows without error")
+	hud.queue_free()
+
+	# 충전 상한: 기본 10, 충전 4 이상이면 20
+	var su = Unit.new()
+	su.status = StatusComponent.new(su)
+	check(su.status.charge_cap == 10, "charge cap base is 10")
+	su.free()
+
+
+# ---------------------------------------------------------------- 적 구성
+
+func _test_enemy_builder() -> void:
+	print("[enemy builder]")
+	var e1: Array = EnemyBuilder.build(1, 0, Enums.NodeType.BATTLE)
+	var ok_units = true
+	var ok_cells = true
+	for e in e1:
+		if _dr().get_unit(e["unit_id"]) == null:
+			ok_units = false
+		var cell: Vector2i = e["cell"]
+		if cell.x < 4 or cell.x > 7 or cell.y < 0 or cell.y > 3:
+			ok_cells = false
+	check(e1.size() >= 2 and ok_units, "battle enemy setup has valid unit ids (%d units)" % e1.size())
+	check(ok_cells, "battle enemy cells are in enemy zone x 4..7")
+	var boss_setup: Array = EnemyBuilder.build(3, 7, Enums.NodeType.BOSS)
+	var has_boss = false
+	for e in boss_setup:
+		if e["unit_id"] == "boss_nchromer":
+			has_boss = true
+	check(has_boss and boss_setup.size() == 3, "boss setup = boss + 2 minions")
+	var elite: Array = EnemyBuilder.build(2, 4, Enums.NodeType.ELITE)
+	check(elite.size() >= 3, "elite setup has enough units")
+
+
+# ---------------------------------------------------------------- 사건 / 기프트
+
+func _test_events_and_gifts() -> void:
+	print("[events / gifts]")
+	_gs().new_run()
+	for eid in ["event_altar", "event_broken_mirror", "event_sword_grave"]:
+		var ev: EventData = _dr().get_event(eid)
+		check(ev != null and ev.choices.size() == 2, "event %s loads with 2 choices" % eid)
+		if ev == null:
+			continue
+		_gs().add_unit_to_bench("liu_gregor", 1)
+		for ch in ev.choices:
+			_gs().gold = 50
+			_gs().dante_hp = 100
+			var msg: String = EventResolver.resolve(ch.result_id)
+			check(msg != "" and msg != "아무 일도 일어나지 않았다.", "resolve %s -> '%s'" % [ch.result_id, msg])
+	for rid in ["pass_gold2", "pass_free_reroll"]:
+		var msg2: String = EventResolver.resolve(rid)
+		check(msg2 != "", "pass result %s resolves" % rid)
+
+	_gs().owned_gifts.clear()
+	EventResolver.resolve("altar_burn_gift")
+	check(_gs().owned_gifts.size() == 1, "altar grants a burn gift to owned_gifts")
+	var gid: String = _gs().owned_gifts[0]
+	_gs().owned_gifts[0] = gid + "+"
+	check(_dr().get_gift(_gs().owned_gifts[0]) != null, "enhanced gift id ('+') resolves via get_gift")
+	check(_dr().get_gift("gift_missing+") == null, "unknown gift with '+' returns null without crashing")
+
+
+# ---------------------------------------------------------------- 맵
+
+func _test_map_walk() -> void:
+	print("[map]")
+	_gs().new_run()
+	_gs().map_data = MapGenerator.generate(12345)
+	var nodes: Array = _gs().map_data["nodes"]
+	var edges: Dictionary = _gs().map_data["edges"]
+	check(nodes.size() == 8 and (nodes[0] as Array).size() == 3, "map is 8 columns x 3 rows")
+	var all_boss = true
+	for r in range(3):
+		if nodes[7][r]["type"] != Enums.NodeType.BOSS:
+			all_boss = false
+	check(all_boss, "last column is all BOSS")
+
+	var inbound_ok = true
+	for c in range(1, 8):
+		for r in range(3):
+			var has_in = false
+			for pr in range(3):
+				var targets: Array = edges.get("%d,%d" % [c - 1, pr], [])
+				if targets.has(Vector2i(c, r)):
+					has_in = true
+			if not has_in:
+				inbound_ok = false
+	check(inbound_ok, "every node beyond column 0 has an inbound edge")
+
+	# 경로 걷기: 0열 아무 줄에서 시작해 간선을 따라 끝까지
+	var r0 = 0
+	var walk_ok = true
+	var c = 0
+	var visited_types: Array = []
+	while c < 7:
+		var targets: Array = edges.get("%d,%d" % [c, r0], [])
+		if targets.is_empty():
+			walk_ok = false
+			break
+		var nxt: Vector2i = targets[randi() % targets.size()]
+		c = nxt.x
+		r0 = nxt.y
+		visited_types.append(nodes[c][r0]["type"])
+	check(walk_ok and c == 7, "walk along edges reaches the boss column (%d steps)" % visited_types.size())
+	_gs().map_data.clear()
+
+
+# ---------------------------------------------------------------- 전투
+
+func _test_battle(player_setup: Array, enemy_setup: Array, boss_floor: int) -> void:
+	print("[battle] enemies=%d" % enemy_setup.size())
+	var ps = player_setup
+	var es = enemy_setup
+	if ps.is_empty():
+		ps = [
+			{"unit_id": "lcb_meursault", "star": 1, "gifts": ["gift_ember_wing"], "cell": Vector2i(0, 0)},
+			{"unit_id": "liu_gregor", "star": 2, "gifts": [], "cell": Vector2i(0, 1)},
+			{"unit_id": "otis_barber", "star": 1, "gifts": ["gift_bleed_fang"], "cell": Vector2i(0, 2)},
+			{"unit_id": "w_faust", "star": 1, "gifts": [], "cell": Vector2i(0, 3)},
+			{"unit_id": "liu_roja", "star": 1, "gifts": [], "cell": Vector2i(1, 0)},
+			{"unit_id": "roja_princess", "star": 1, "gifts": [], "cell": Vector2i(1, 1)},
+		]
+	if es.is_empty():
+		es = EnemyBuilder.build(2, 4, Enums.NodeType.ELITE)
+	await _run_battle(ps, es, {"start_team_sp": 10})
+
+
+func _test_battle_setup() -> void:
+	# 보스전: 졸개+보스. 제한 시간(60초 게임 시간) 안에 반드시 종료되어야 한다.
+	var boss_es: Array = EnemyBuilder.build(3, 7, Enums.NodeType.BOSS)
+	var ps = [
+		{"unit_id": "lcb_donquixote", "star": 2, "gifts": [], "cell": Vector2i(0, 0)},
+		{"unit_id": "w_donquixote", "star": 1, "gifts": [], "cell": Vector2i(0, 1)},
+		{"unit_id": "liu_ishmael", "star": 1, "gifts": [], "cell": Vector2i(1, 1)},
+		{"unit_id": "gregor_priest", "star": 1, "gifts": [], "cell": Vector2i(1, 2)},
+	]
+	await _run_battle(ps, boss_es, {"first_battle_atk_speed_mult": 1.2})
+
+
+func _run_battle(ps: Array, es: Array, mods: Dictionary) -> void:
+	var board = BattleBoard.new()
+	get_tree().root.add_child(board)
+	board.speed_scale = 3.0
+	var result = {"done": false, "won": false}
+	board.battle_finished.connect(func(won: bool) -> void:
+		result["done"] = true
+		result["won"] = won)
+	board.start(ps, es, mods)
+
+	var t0 = Time.get_ticks_msec()
+	while not bool(result["done"]) and Time.get_ticks_msec() - t0 < int(BATTLE_TIMEOUT_SEC * 1000.0):
+		await get_tree().process_frame
+	check(bool(result["done"]), "battle_finished fired (real %.1fs, game %.1fs, won=%s)" % [
+		float(Time.get_ticks_msec() - t0) / 1000.0, board.elapsed, str(result["won"])])
+	check(board.elapsed > 0.0 and board.elapsed <= BattleBoard.TIMEOUT + 1.0,
+		"battle elapsed within timeout bound")
+	board.queue_free()
+	await get_tree().process_frame
+
+
+# ---------------------------------------------------------------- Main 전체 흐름
+
+func _test_main_flow() -> void:
+	print("[main flow]")
+	var scene: PackedScene = load("res://scenes/main/Main.tscn")
+	var main = scene.instantiate()
+	get_tree().root.add_child(main)
+	await get_tree().process_frame
+	check(main.get("_screen") != null, "title screen is shown")
+
+	main._start_new_run()
+	await get_tree().process_frame
+	check(main.get("_screen") is MirrorMap, "new game opens the map")
+	var starters = 0
+	for inst in _gs().bench:
+		if inst != null:
+			starters += 1
+	check(starters == 2, "new game gives 2 starter units on the bench")
+
+	# 준비 화면을 위해 벤치 유닛 하나를 보드로 옮긴다.
+	for i in range(_gs().bench.size()):
+		if _gs().bench[i] != null:
+			_gs().move_unit("bench", i, "board", 0)
+			break
+
+	var map_nodes: Array = _gs().map_data["nodes"]
+	var battle_r = -1
+	var event_c = -1
+	var event_r = -1
+	for r in range(3):
+		if map_nodes[0][r]["type"] != Enums.NodeType.EVENT and battle_r < 0:
+			battle_r = r
+	for c in range(8):
+		for r in range(3):
+			if map_nodes[c][r]["type"] == Enums.NodeType.EVENT and event_c < 0 and c > 0:
+				event_c = c
+				event_r = r
+	check(battle_r >= 0, "column 0 has a combat node")
+
+	# 1) 전투 노드 -> 준비 -> 전투 -> 결과
+	_eb().node_chosen.emit(0, battle_r)
+	await get_tree().process_frame
+	check(main.get("_screen") is PrepScreen, "combat node opens prep screen")
+	var prep: PrepScreen = main.get("_screen")
+	prep._on_start_pressed()
+	await get_tree().process_frame
+	check(main.get("_screen") is BattleBoard, "prep 'start battle' launches battle")
+	var board: BattleBoard = main.get("_screen")
+	board.speed_scale = 3.0
+	var t0 = Time.get_ticks_msec()
+	while main.get("_overlay") == null and main.get("_screen") is BattleBoard \
+			and Time.get_ticks_msec() - t0 < int(BATTLE_TIMEOUT_SEC * 1000.0):
+		await get_tree().process_frame
+	await get_tree().process_frame
+	var overlay: Node = main.get("_overlay")
+	check(overlay != null or _gs().dante_hp <= 0, "battle result shows income overlay (or game over)")
+	if overlay != null:
+		check(_gs().map_data["nodes"][0][battle_r]["visited"] == true, "combat node marked visited after battle")
+		check(_gs().node_col == 0 and _gs().node_row == battle_r, "node_col/row updated after battle")
+		main._go_map()
+		await get_tree().process_frame
+		check(main.get("_screen") is MirrorMap, "income continue returns to the map")
+	else:
+		main._show_gameover()
+		await get_tree().process_frame
+
+	# 2) 사건 노드 -> 모달 -> 선택 -> 확인 -> 수입
+	_gs().dante_hp = 100
+	_gs().gold = 20
+	if event_c >= 0:
+		main._go_map()
+		await get_tree().process_frame
+		_eb().node_chosen.emit(event_c, event_r)
+		await get_tree().process_frame
+		var modal = main.get("_overlay")
+		check(modal is EventModal, "event node opens EventModal over the map")
+		if modal is EventModal:
+			modal._on_pass()
+			modal._on_confirm()
+			await get_tree().process_frame
+			var after: Node = main.get("_overlay")
+			check(after != null and not (after is EventModal), "closing event shows income overlay")
+			check(_gs().map_data["nodes"][event_c][event_r]["visited"] == true, "event node marked visited")
+			main._go_map()
+			await get_tree().process_frame
+
+	# 3) 정비소 모달
+	_gs().dante_hp = 50
+	main._open_rest()
+	await get_tree().process_frame
+	var rest = main.get("_overlay")
+	check(rest is RestModal, "rest opens RestModal overlay")
+	if rest is RestModal:
+		rest._on_heal()
+		check(_gs().dante_hp == 70, "rest heal restores 20 hp")
+		rest._on_confirm()
+		await get_tree().process_frame
+		check(main.get("_overlay") != null, "closing rest shows income overlay")
+	main._go_map()
+	await get_tree().process_frame
+
+	# 4) 게임오버 -> 다시 시작 / 5) 승리 화면
+	_gs().dante_hp = 0
+	main._show_gameover()
+	await get_tree().process_frame
+	check(main.get("_screen") != null and not (main.get("_screen") is MirrorMap), "game over screen shown")
+	main._start_new_run()
+	await get_tree().process_frame
+	check(main.get("_screen") is MirrorMap and _gs().dante_hp == 100, "restart begins a fresh run")
+	main._show_victory()
+	await get_tree().process_frame
+	main._start_new_run()
+	await get_tree().process_frame
+	check(main.get("_screen") is MirrorMap, "victory screen restart works")
+
+
+# ---------------------------------------------------------------- 오토로드 접근자
+## -s 로 실행하면 파서가 오토로드 이름을 모르므로 루트 노드에서 런타임에 가져온다.
+func _gs():
+	return get_tree().root.get_node("/root/GameState")
+
+
+func _dr():
+	return get_tree().root.get_node("/root/DataRegistry")
+
+
+func _eb():
+	return get_tree().root.get_node("/root/EventBus")

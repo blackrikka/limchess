@@ -14,35 +14,35 @@ static func build_roster(skills: Dictionary) -> Array[UnitData]:
 	var wship_color := Color(0.45, 0.45, 0.78)
 
 	# LCB (1코)
-	out.append(_make("lcb_meursault", "뫼르소", Enums.Sinner.MEURSAULT, 1, Enums.Theme.NONE,
+	out.append(_make("lcb_meursault", "뫼르소", Enums.Sinner.MEURSAULT, 1, Enums.ThemeTag.NONE,
 		[Enums.Keyword.BURN], 500, 45, 1, 1.3, lcb_color_m, skills, "trait_meursault"))
-	out.append(_make("lcb_donquixote", "돈키호테", Enums.Sinner.DONQUIXOTE, 1, Enums.Theme.NONE,
+	out.append(_make("lcb_donquixote", "돈키호테", Enums.Sinner.DONQUIXOTE, 1, Enums.ThemeTag.NONE,
 		[Enums.Keyword.BLEED], 500, 45, 2, 1.3, crimson, skills, "trait_donquixote"))
-	out.append(_make("lcb_heathcliff", "히스클리프", Enums.Sinner.HEATHCLIFF, 1, Enums.Theme.NONE,
+	out.append(_make("lcb_heathcliff", "히스클리프", Enums.Sinner.HEATHCLIFF, 1, Enums.ThemeTag.NONE,
 		[Enums.Keyword.CHARGE], 500, 45, 1, 1.3, lcb_blue, skills, "trait_heathcliff"))
 
 	# 리우 협회 (화상)
-	out.append(_make("liu_gregor", "그레고르", Enums.Sinner.GREGOR, 2, Enums.Theme.LIU,
+	out.append(_make("liu_gregor", "그레고르", Enums.Sinner.GREGOR, 2, Enums.ThemeTag.LIU,
 		[Enums.Keyword.BURN], 700, 60, 1, 1.2, liu_color, skills, "trait_liu_gregor"))
-	out.append(_make("liu_ishmael", "이스마엘", Enums.Sinner.ISHMAEL, 3, Enums.Theme.LIU,
+	out.append(_make("liu_ishmael", "이스마엘", Enums.Sinner.ISHMAEL, 3, Enums.ThemeTag.LIU,
 		[Enums.Keyword.BURN], 950, 80, 2, 1.1, liu_color, skills, "trait_liu_ishmael"))
-	out.append(_make("liu_roja", "로쟈", Enums.Sinner.ROJA, 4, Enums.Theme.LIU,
+	out.append(_make("liu_roja", "로쟈", Enums.Sinner.ROJA, 4, Enums.ThemeTag.LIU,
 		[Enums.Keyword.BURN], 1300, 105, 3, 1.0, liu_color, skills, "trait_liu_roja"))
 
 	# 라 만차랜드 (출혈)
-	out.append(_make("otis_barber", "오티스", Enums.Sinner.OUTIS, 2, Enums.Theme.LAMANCHALAND,
+	out.append(_make("otis_barber", "오티스", Enums.Sinner.OUTIS, 2, Enums.ThemeTag.LAMANCHALAND,
 		[Enums.Keyword.BLEED], 700, 60, 1, 1.2, lamancha_color, skills, "trait_otis_barber"))
-	out.append(_make("gregor_priest", "그레고르 신부", Enums.Sinner.GREGOR, 3, Enums.Theme.LAMANCHALAND,
+	out.append(_make("gregor_priest", "그레고르 신부", Enums.Sinner.GREGOR, 3, Enums.ThemeTag.LAMANCHALAND,
 		[Enums.Keyword.BLEED], 950, 80, 1, 1.1, lamancha_color, skills, "trait_gregor_priest"))
-	out.append(_make("roja_princess", "로쟈 공주", Enums.Sinner.ROJA, 4, Enums.Theme.LAMANCHALAND,
+	out.append(_make("roja_princess", "로쟈 공주", Enums.Sinner.ROJA, 4, Enums.ThemeTag.LAMANCHALAND,
 		[Enums.Keyword.BLEED], 1300, 105, 3, 1.0, lamancha_color, skills, "trait_roja_princess"))
 
 	# W사 (충전)
-	out.append(_make("w_faust", "파우스트", Enums.Sinner.FAUST, 2, Enums.Theme.WSHIP,
+	out.append(_make("w_faust", "파우스트", Enums.Sinner.FAUST, 2, Enums.ThemeTag.WSHIP,
 		[Enums.Keyword.CHARGE], 700, 60, 1, 1.2, wship_color, skills, "trait_w_faust"))
-	out.append(_make("w_ryoshu", "료슈", Enums.Sinner.RYOSHU, 3, Enums.Theme.WSHIP,
+	out.append(_make("w_ryoshu", "료슈", Enums.Sinner.RYOSHU, 3, Enums.ThemeTag.WSHIP,
 		[Enums.Keyword.CHARGE], 950, 80, 1, 1.1, wship_color, skills, "trait_w_ryoshu"))
-	out.append(_make("w_donquixote", "돈키호테 (W사)", Enums.Sinner.DONQUIXOTE, 4, Enums.Theme.WSHIP,
+	out.append(_make("w_donquixote", "돈키호테 (W사)", Enums.Sinner.DONQUIXOTE, 4, Enums.ThemeTag.WSHIP,
 		[Enums.Keyword.CHARGE], 1300, 105, 2, 1.0, wship_color, skills, "trait_w_donquixote"))
 	return out
 
@@ -51,11 +51,11 @@ static func build_enemies(skills: Dictionary) -> Array[UnitData]:
 	var out: Array[UnitData] = []
 	var mon_color := Color(0.45, 0.40, 0.35)
 	var boss_color := Color(0.50, 0.05, 0.08)
-	out.append(_make("monster_hound", "사냥개", -1, 1, Enums.Theme.NONE, [], 350, 35, 1, 1.8,
+	out.append(_make("monster_hound", "사냥개", -1, 1, Enums.ThemeTag.NONE, [], 350, 35, 1, 1.8,
 		mon_color, skills, "trait_monster_hound"))
-	out.append(_make("monster_thug", "폭력배", -1, 1, Enums.Theme.NONE, [], 520, 40, 1, 1.0,
+	out.append(_make("monster_thug", "폭력배", -1, 1, Enums.ThemeTag.NONE, [], 520, 40, 1, 1.0,
 		mon_color, skills, "trait_monster_thug"))
-	var boss := _make("boss_nchromer", "크로머 (N사)", -1, 5, Enums.Theme.NONE, [], 3200, 90, 2, 0.8,
+	var boss := _make("boss_nchromer", "크로머 (N사)", -1, 5, Enums.ThemeTag.NONE, [], 3200, 90, 2, 0.8,
 		boss_color, skills, "trait_boss_nchromer")
 	boss.stagger_thresholds.assign([0.35, 0.7])
 	out.append(boss)

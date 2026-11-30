@@ -1,7 +1,8 @@
 class_name SynergyHUD
 extends VBoxContainer
 ## 시너지 목록 HUD. GameState.compute_synergies() 결과를 활성(금색)/비활성(DIM)으로 표시.
-## 가정: compute_synergies()의 "tier" = 달성한 임계 개수(0이면 비활성, k면 thresholds[k-1] 달성).
+## 활성 판정은 GameState.compute_synergies()의 "count"와 SynergyData.thresholds에서 직접 계산한다.
+## (compute_synergies()의 "tier"는 도달한 가장 높은 임계값 자체이므로 인덱스로 쓰지 않는다.)
 
 var _rows: VBoxContainer = null
 
@@ -33,10 +34,10 @@ func refresh() -> void:
 	for d in all:
 		var sd: SynergyData = d
 		var info: Dictionary = syn.get(sd.synergy_id, {"count": 0, "tier": 0})
-		var tier: int = int(info.get("tier", 0))
 		var count: int = int(info.get("count", 0))
-		var entry: Dictionary = {"data": sd, "count": count, "tier": tier}
-		if tier > 0:
+		var reached: int = _reached_count(sd, count)
+		var entry: Dictionary = {"data": sd, "count": count, "tier": reached}
+		if reached > 0:
 			active.append(entry)
 		else:
 			inactive.append(entry)
@@ -82,6 +83,15 @@ func _make_row(e: Dictionary) -> Control:
 		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(dl)
 	return panel
+
+
+## 달성한 임계값 개수(0..n). tier_descriptions[k-1]이 k개 달성 시 효과 설명에 대응한다.
+static func _reached_count(sd: SynergyData, count: int) -> int:
+	var reached := 0
+	for t in sd.thresholds:
+		if count >= int(t):
+			reached += 1
+	return reached
 
 
 static func _kind_tag(kind: int) -> String:

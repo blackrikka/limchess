@@ -45,9 +45,9 @@ static func _apply_team(members: Array) -> void:
 	var burn_t := tier_of(_count_keyword(members, Enums.Keyword.BURN))
 	var bleed_t := tier_of(_count_keyword(members, Enums.Keyword.BLEED))
 	var charge_t := tier_of(_count_keyword(members, Enums.Keyword.CHARGE))
-	var liu_on := _count_theme(members, Enums.Theme.LIU) >= 2
-	var la_on := _count_theme(members, Enums.Theme.LAMANCHALAND) >= 2
-	var ws_on := _count_theme(members, Enums.Theme.WSHIP) >= 2
+	var liu_on := _count_theme(members, Enums.ThemeTag.LIU) >= 2
+	var la_on := _count_theme(members, Enums.ThemeTag.LAMANCHALAND) >= 2
+	var ws_on := _count_theme(members, Enums.ThemeTag.WSHIP) >= 2
 	for u in members:
 		u.burn_tier = burn_t
 		u.burn_interval = 0.5 if burn_t >= 2 else 1.0
@@ -56,7 +56,8 @@ static func _apply_team(members: Array) -> void:
 		u.bleed_kill_mana = 15 if la_on else 0
 		u.skill_power_mult = 1.15 if ws_on else 1.0
 		# 충전 상한은 charge 적용 전에 설정해야 한다.
-		u.status.charge_cap = 20 if charge_t >= 2 else 40
+		# 충전 상한: 기본 10, 충전 4(티어 2 이상)에서 20으로 상승.
+		u.status.charge_cap = 20 if charge_t >= 2 else 10
 		if charge_t >= 1 and u.data.keyword_tags.has(Enums.Keyword.CHARGE):
 			u.status.apply(Enums.Keyword.CHARGE, 10, 0)
 	if liu_on:
@@ -67,7 +68,7 @@ static func _apply_team(members: Array) -> void:
 static func _apply_liu(members: Array) -> void:
 	var buffed: Array = []
 	for l in members:
-		if l.data.theme_tag != Enums.Theme.LIU:
+		if l.data.theme_tag != Enums.ThemeTag.LIU:
 			continue
 		for a in members:
 			if a == l or buffed.has(a):

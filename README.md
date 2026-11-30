@@ -7,13 +7,27 @@
 1. Godot 4.3 이상(표준 버전, GL Compatibility 렌더러 사용)을 설치합니다.
 2. Godot Project Manager에서 **Import**를 누르고 이 저장소 루트의 `project.godot`을 선택합니다.
 3. 에디터를 열고 **F5(Run Project)** 를 누릅니다. 메인 씬은 `res://scenes/main/Main.tscn`입니다.
-4. 스크립트 파싱 오류 확인만 하려면 헤드리스로 실행할 수 있습니다.
+창 크기는 1280×720, 스트레치 모드는 `canvas_items`입니다. 모든 UI는 코드로 생성하며 `.tscn`은 `scenes/main/Main.tscn`과 테스트용 `scripts/dev/smoke_test.tscn` 두 개뿐입니다.
 
-   ```
-   godot --headless --path . --quit
-   ```
+### 헤드리스 검사 / 스모크 테스트
 
-창 크기는 1280×720, 스트레치 모드는 `canvas_items`입니다. 모든 UI는 코드로 생성하며 `.tscn`은 `scenes/main/Main.tscn` 하나뿐입니다.
+CI나 터미널에서 Godot 4.3 바이너리(`godot`)로 확인할 수 있습니다. 아래 명령은 저장소 루트에서 실행합니다.
+
+```
+# 1) 클래스 캐시 생성 (처음 한 번, 또는 스크립트 추가 후)
+godot --headless --path . --import
+
+# 2) 메인 씬을 120프레임 실행하고 종료 (파싱/초기화 오류 확인)
+godot --headless --path . --quit-after 120
+
+# 3) 스모크 테스트 (런 시작, 상점/리롤/수입, 시너지, 적 구성, 3배속 전투 1회 이상 끝까지,
+#    맵 경로 걷기, 사건 결과, Main 전체 흐름). 실패가 있으면 종료 코드 1.
+godot --headless --path . res://scripts/dev/smoke_test.tscn
+```
+
+현재 스모크 테스트 결과: 66개 확인 통과, 실패 0개(전투 2회 모두 `battle_finished`까지 진행). 종료 시 "ObjectDB instances leaked" 경고가 나오는데 테스트가 만든 일부 노드를 명시적으로 해제하지 않아서이며 결과에는 영향이 없습니다.
+
+> 참고: `godot -s scripts/dev/smoke_test.gd`처럼 `SceneTree` 스크립트로 직접 실행하면 파서가 오토로드 이름(`GameState` 등)을 알지 못해 실패합니다. 반드시 `.tscn`으로 실행하세요.
 
 ## 폴더 구조
 
@@ -25,7 +39,7 @@ autoload/                      전역 싱글톤 (이름으로 바로 접근)
   data_registry.gd             DataRegistry: 데이터 캐시 및 조회 API
 resources/
   definitions/                 Resource 타입 정의 (class_name)
-    enums.gd                   Enums: Keyword / Theme / NodeType / Sinner
+    enums.gd                   Enums: Keyword / ThemeTag / NodeType / Sinner (ThemeTag: 네이티브 Theme 클래스와 이름 충돌 회피)
     skill_data.gd, unit_data.gd, synergy_data.gd,
     event_data.gd, event_choice_data.gd, gift_data.gd
   data/                        데이터 테이블 (static 함수가 리소스를 생성)
@@ -41,10 +55,36 @@ scripts/
   economy/                     상점 롤, 적 구성
   map/                         맵 생성, 사건 결과 처리
   ui/                          limbus_theme.gd (스타일/폰트), limbus_widgets.gd (위젯)
+  dev/smoke_test.gd, .tscn     헤드리스 스모크 테스트 (게임 런타임에는 포함되지 않음)
 docs/MVP_CONTRACT.md           구현 계약서
 ```
 
 새 유닛/시너지/기프트/사건을 추가하려면 `resources/data/*_table.gd`에 항목을 넣으면 됩니다. 유닛 id는 snake_case 규칙을 따릅니다(예: `lcb_meursault`, `liu_gregor`, `w_faust`).
+
+## 구현 현황
+
+**동작하는 것 (MVP 흐름 한 바퀴 완주 가능)**
+
+- 시작 화면 → `새 게임` → LCB 3종 중 2종을 벤치에 지급 → 1층 맵(8열 × 3줄).
+- 맵: 노드 이동(금색 펄스), 툴팁, 거울 굴절(노드 치환 / 임시 통로 연결, 거울 조각 소모).
+- 준비 화면: 4×4 아군 배치 · 9칸 벤치 · 드래그 앤 드롭 이동 · 판매 영역 · 상점 5슬롯 구매 · 리롤(무료 리롤 우선) · 버스 경험치 구매 · 시너지 HUD · 적 미리보기.
+- 전투: 실시간 8×4 격자, A* 이동, 평타/마나 스킬/코인 토스, SP, 합(Clash, 슬로모션 + 번개 연출), 경직, 1x/2x/3x 배속, 60초 제한 시간.
+- 키워드: 화상(도트), 출혈(자가 피해·처치 시 마나), 충전(스택 소모로 위력 증가, 상한 10 / 충전 4에서 20).
+- 시너지: LCB(수입 보너스), 화상·출혈·충전(티어 2/4/6), 리우 협회(인접 ATK), 라 만차랜드(처치 시 마나), W사(스킬 위력).
+- 사건 3종(제단 / 깨진 거울 / 검의 무덤) + 고정 `지나간다`. 정비소(체력 +20, 기프트 강화 표시, +2 엔케팔린).
+- 라운드 수입: 기본 5 + 이자(10당 1, 최대 5) + 연승/연패 보너스 + LCB 시너지. 노드마다 무료 리롤 1회.
+- 전투 보상 엔케팔린 +2~4(30% 확률 기프트), 패배 시 단테 피해 `5 + 2 × 남은 적`.
+- 보스(크로머 N사) 승리 시 승리 화면, 단테 체력 0 이하 시 게임 오버 화면, 둘 다 `다시 시작`. 보스에게 패배하면 같은 노드에 다시 도전할 수 있습니다.
+
+**TODO / 알려진 한계**
+
+- 기프트 장착 UI가 없습니다. 전투 보상·제단으로 얻은 기프트는 `GameState.owned_gifts` 인벤토리에만 쌓이고 유닛에 장착되지 않습니다. 정비소의 `기프트 강화`는 이름에 `+`만 붙이며 아직 능력치 효과가 없습니다.
+- 유닛 고유 스킬 `uptie4_skill_3`는 데이터만 있고 전투에서 사용하지 않습니다(스킬3 사용 중).
+- 키워드 RUPTURE / TREMOR / SINKING / POISE는 데이터와 UI 표기만 있고 효과가 없습니다.
+- 5코스트 전설 유닛, 2층 이상, 세이브/로드(`GameState.save_to_dict` 등은 구현됨, 호출 경로 없음)는 MVP 범위 밖입니다.
+- 밸런스(적 구성, 수치, 리롤 확률)는 임의 값이며 플레이테스트로 조정하지 않았습니다.
+- 모든 비주얼은 코드로 그립니다(에셋 없음). 사운드는 없습니다.
+- 한글 폰트가 `assets/fonts/`에 없으면 시스템 폰트에 의존합니다(위 섹션 참고).
 
 ## 한글 폰트
 

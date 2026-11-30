@@ -17,7 +17,7 @@ var burn_timer := 0.0
 var bleed_mult := 1.0
 var bleed_heal_ratio := 0.0
 var bleed_source_team := -1
-var charge_cap := 40
+var charge_cap := 10
 
 
 func _init(u: Unit) -> void:

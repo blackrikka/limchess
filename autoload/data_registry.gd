@@ -87,9 +87,11 @@ func get_event(id: String) -> EventData:
 	return _event_by_id.get(id, null) as EventData
 
 
+## 강화된 기프트 id("gift_x+")도 기본 id로 조회한다(정비소 강화 시 '+' 접미사를 붙이므로).
 func get_gift(id: String) -> GiftData:
 	_ensure_loaded()
-	return _gift_by_id.get(id, null) as GiftData
+	var base := id.rstrip("+")
+	return _gift_by_id.get(base, null) as GiftData
 
 
 func all_gifts() -> Array[GiftData]:

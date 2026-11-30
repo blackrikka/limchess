@@ -7,7 +7,7 @@ extends Resource
 ## Enums.Sinner 값. 몬스터/보스는 -1.
 @export var sinner_id: int = -1
 @export var cost: int = 1
-## Enums.Theme 값.
+## Enums.ThemeTag 값.
 @export var theme_tag: int = 0
 ## Enums.Keyword 값 목록.
 @export var keyword_tags: Array[int] = []

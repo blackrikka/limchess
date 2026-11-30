@@ -8,7 +8,7 @@ extends Resource
 @export var kind: int = 0
 ## kind=1일 때 Enums.Keyword 값.
 @export var keyword: int = 0
-## kind=2일 때 Enums.Theme 값.
+## kind=2일 때 Enums.ThemeTag 값.
 @export var theme: int = 0
 ## 활성 임계값(오름차순). 예: 키워드 [2,4,6], 테마 [2,3], LCB [2,4,6].
 @export var thresholds: Array[int] = []

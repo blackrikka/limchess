@@ -42,7 +42,7 @@ signal synergy_changed()
 ### 열거형 (`resources/definitions/enums.gd`, `class_name Enums`)
 ```
 enum Keyword { NONE, BURN, BLEED, TREMOR, RUPTURE, SINKING, POISE, CHARGE }
-enum Theme   { NONE, LIU, LAMANCHALAND, ZWEI, HEUKSU, WUTHERING, GEOMGYE, WSHIP }
+enum ThemeTag { NONE, LIU, LAMANCHALAND, ZWEI, HEUKSU, WUTHERING, GEOMGYE, WSHIP }
 enum NodeType { BATTLE, ELITE, EVENT, REST, BOSS }
 enum Sinner  { YISANG, FAUST, DONQUIXOTE, RYOSHU, MEURSAULT, HONGLU, HEATHCLIFF, ISHMAEL, ROJA, SINCLAIR, OUTIS, GREGOR }
 ```
