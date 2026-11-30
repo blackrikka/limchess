@@ -1,0 +1,346 @@
+class_name UnitSprite
+extends Node2D
+## 전장 유닛 스프라이트 재생 컴포넌트. AnimatedSprite2D 하나를 감싸며 Unit이 소유한다.
+## FSM 상태가 play_state / play_action / play_once / hurt 를 호출하고, 이 노드는 시각 연출만 맡는다.
+## 전투 로직을 모른다: 상태 이름 -> 애니메이션, 발 기준 배치, 좌우 반전, 배속 · 일시정지, 피격 오버레이,
+## 행동 잠금(counter), 히트 프레임 신호.
+##
+## - 구동: 소유자(Unit._process)가 advance(delta)를 매 프레임 부른다. 이 노드는 자체 _process를 쓰지 않는다.
+## - 원점 = 발 위치. 오프셋은 SpriteLibrary.get_offset(발 기준 좌상단, 저장 px), 크기는 get_scale_for_height.
+## - 반전: 원본은 오른쪽을 본다. flip_h일 때 오프셋 x를 부호 반전해 발 위치를 유지한다.
+## - 시간: speed_scale = 행동 배율 × 배속(일시정지면 0). Engine.time_scale(합 슬로모션)은 AnimatedSprite2D가
+##   프로세스 델타에 이미 반영하므로 여기서 다시 곱하지 않는다.
+## - 스킨이 없으면 is_skinned()가 false이고 모든 메서드는 아무것도 하지 않는다.
+
+signal anim_finished(state: StringName)
+signal hit_frame(index: int)
+
+const HURT_TIME := 0.2
+const COUNTER_TIME := 0.5
+const BOB_AMP := 2.5
+const BOB_TIME := 0.16
+const LEAN_RAD := 0.04
+const LEAN_TIME := 0.32
+## FSM 용어 -> 애니메이션 이름.
+const ALIAS := {&"clash": &"guard", &"stagger": &"hurt", &"attack": &"skill_1"}
+## 끝나면 대기로 돌아가는 행동 애니메이션(잠금이 없을 때).
+const ACTION_ANIMS := [&"skill_1", &"skill_2", &"skill_3", &"counter"]
+const BASE_ANIMS := [&"idle", &"move"]
+
+var unit_id := ""
+var star := 1
+var facing_right := true
+var target_height := 150.0
+var lunge_px := 0.0  ## 절차적 돌진의 x 오프셋(소유자가 방향 부호를 곱해 넘긴다)
+var flash := 0.0     ## 0..1 흰색 플래시 강도
+
+var _anim: AnimatedSprite2D = null
+var _states: Dictionary = {}         # SpriteLibrary 상태 사전(폼별)
+var _offsets: Dictionary = {}        # 애니메이션 이름 -> 원본 기준 오프셋(좌향 반전 전)
+var _len_cache: Dictionary = {}      # 애니메이션 이름 -> 자연 길이(초)
+var _feet := Vector2.ZERO
+var _time_rate := 1.0                # 배속(0 = 일시정지)
+var _rate := 1.0                     # 행동 길이에 맞춘 재생 배율(배속 제외)
+var _state: StringName = &"idle"     # 마지막으로 적용된 상태(별칭 해석 후)
+var _base: StringName = &"idle"      # 피격 오버레이가 끝나면 돌아갈 대기/이동
+var _pending: StringName = &""       # 잠금 중 들어온 대기/이동 요청(잠금이 끝나면 적용)
+var _hurt_t := 0.0
+var _lock_t := 0.0
+var _hits: Array[int] = []
+var _hit_next := 0
+var _bob_tw: Tween = null
+var _lean_tw: Tween = null
+
+
+## 스킨을 만든다. skin_id는 SpriteLibrary의 unit_id(또는 가상 오버라이드 키). 성공하면 true.
+func setup(skin_id: String, star_level: int, right: bool, height_px: float) -> bool:
+	unit_id = skin_id
+	star = clampi(star_level, 1, 3)
+	if skin_id.is_empty() or not SpriteLibrary.has_skin(skin_id, star):
+		return false
+	var sf := SpriteLibrary.get_frames(skin_id, star)
+	if sf == null or not sf.has_animation("idle"):
+		return false
+	_states = SpriteLibrary.get_unit_meta(skin_id, star).get("states", {})
+	_anim = AnimatedSprite2D.new()
+	_anim.name = "Anim"
+	_anim.sprite_frames = sf
+	_anim.centered = false
+	_anim.animation_finished.connect(_on_anim_finished)
+	add_child(_anim)
+	for a in SpriteLibrary.ANIM_NAMES:
+		_offsets[StringName(a)] = SpriteLibrary.get_offset(skin_id, a, star)
+	facing_right = right
+	_anim.flip_h = not right
+	set_target_height(height_px)
+	play_state(&"idle", 1.0, true)
+	return true
+
+
+func is_skinned() -> bool:
+	return _anim != null
+
+
+## 내부 AnimatedSprite2D (스킨이 없으면 null). 테스트·스크린샷용.
+func anim_node() -> AnimatedSprite2D:
+	return _anim
+
+
+func current_anim() -> StringName:
+	return StringName(_anim.animation) if _anim != null else &""
+
+
+func current_state() -> StringName:
+	return _state
+
+
+func has_real(state: StringName) -> bool:
+	return _states.has(String(ALIAS.get(state, state)))
+
+
+## 발 위치(소유자 원점 기준). 밥 트윈과 돌진 기준점이 된다.
+func set_feet(p: Vector2) -> void:
+	_feet = p
+	position = p
+
+
+func set_facing(right: bool) -> void:
+	facing_right = right
+	if _anim != null:
+		_anim.flip_h = not right
+		_anim.offset = _offset_for(current_anim())
+
+
+## idle 높이(화면 px)에 맞춰 배율을 정한다.
+func set_target_height(px: float) -> void:
+	target_height = px
+	if _anim != null:
+		var sc := SpriteLibrary.get_scale_for_height(unit_id, px, star)
+		_anim.scale = Vector2(sc, sc)
+
+
+## 배속 · 일시정지. 0 이면 애니메이션과 연출 타이머가 멈춘다.
+func set_time_rate(v: float) -> void:
+	_time_rate = maxf(v, 0.0)
+	if _anim != null:
+		_anim.speed_scale = _rate * _time_rate
+	for tw in [_bob_tw, _lean_tw]:
+		if tw != null and tw.is_valid():
+			tw.set_speed_scale(_time_rate)
+
+
+func set_flash(k: float) -> void:
+	flash = clampf(k, 0.0, 1.0)
+
+
+func set_lunge(px: float) -> void:
+	lunge_px = px
+
+
+## 상태 재생. state는 FSM 이름(clash/stagger/attack 별칭 허용) 또는 애니메이션 이름.
+## force가 false이고 잠금 중이면 대기/이동 요청만 보류되고 나머지는 무시된다.
+func play_state(state: StringName, speed: float = 1.0, force: bool = false) -> void:
+	if _anim == null:
+		return
+	var s: StringName = ALIAS.get(state, state)
+	if _lock_t > 0.0 and not force:
+		if s in BASE_ANIMS:
+			_pending = s
+		return
+	if s in BASE_ANIMS:
+		_base = s
+	_rate = maxf(speed, 0.01)
+	if _hurt_t > 0.0 and s in BASE_ANIMS:
+		# 피격 오버레이 중에는 대기/이동 상태만 기록하고 hurt 포즈를 유지한다.
+		_state = s
+		return
+	var anim := _anim_name(s)
+	var same := s == _state and anim == current_anim()
+	_state = s
+	if s == &"move":
+		_start_bob()
+	else:
+		_stop_bob()
+	if same and not force:
+		_anim.speed_scale = _rate * _time_rate
+		return
+	_play(anim)
+
+
+## 공격/스킬 액션. logic_dur 초(논리 시간) 안에 gif 전체가 끝나도록 재생 배율을 정한다.
+## 원본 상태가 없으면 false를 돌려주고 아무것도 바꾸지 않는다(호출자가 절차적 돌진을 맡는다).
+func play_action(state: StringName, logic_dur: float) -> bool:
+	if _anim == null or not has_real(state):
+		return false
+	var s: StringName = ALIAS.get(state, state)
+	var nat := natural_length(s)
+	if nat <= 0.0:
+		return false
+	play_state(s, nat / maxf(logic_dur, 0.05), true)
+	return true
+
+
+## 잠금 재생(counter 등): dur 초 동안 다른 대기/이동 요청을 보류한다. 원본이 없으면 false.
+func play_once(state: StringName, dur: float) -> bool:
+	if _anim == null:
+		return false
+	var s: StringName = ALIAS.get(state, state)
+	var anim := _anim_name(s)
+	if anim == &"idle":
+		return false
+	var nat := natural_length(anim)
+	_pending = &""
+	_lock_t = dur
+	play_state(s, nat / maxf(dur, 0.05) if nat > 0.0 else 1.0, true)
+	return true
+
+
+## 피격 오버레이(기본 0.2초). 대기/이동 중에만 hurt 포즈를 보여 주고 끝나면 원래 포즈로 돌아간다.
+func hurt(hold: float = HURT_TIME) -> void:
+	if _anim == null:
+		return
+	if _state != &"idle" and _state != &"move":
+		return
+	if _lock_t > 0.0:
+		return
+	_hurt_t = hold
+	_stop_bob()
+	var nat := natural_length(&"hurt")
+	_rate = nat / hold if nat > 0.0 else 1.0
+	_play(_anim_name(&"hurt"))
+
+
+## 히트 프레임 시각(0..1 정규화)을 프레임 인덱스로 바꾼 목록. 현재 재생 중인 스킬 기준.
+func hit_frames() -> Array[int]:
+	return _hits.duplicate()
+
+
+## 자연 길이(초, 배속 제외). 없는 애니메이션이면 0.
+func natural_length(anim: StringName) -> float:
+	if _anim == null or _anim.sprite_frames == null or not _anim.sprite_frames.has_animation(anim):
+		return 0.0
+	if _len_cache.has(anim):
+		return _len_cache[anim]
+	var sf := _anim.sprite_frames
+	var total := 0.0
+	for i in sf.get_frame_count(anim):
+		total += sf.get_frame_duration(anim, i)
+	var v := total / maxf(sf.get_animation_speed(anim), 0.001)
+	_len_cache[anim] = v
+	return v
+
+
+## 정지 프레임(디버그·스크린샷): 현재 애니메이션의 frame_idx 프레임에서 멈춘다.
+func freeze_at(frame_idx: int) -> void:
+	if _anim == null:
+		return
+	_anim.frame = clampi(frame_idx, 0, maxi(0, _anim.sprite_frames.get_frame_count(_anim.animation) - 1))
+	_anim.frame_progress = 0.0
+	_anim.pause()
+
+
+## 매 프레임 소유자가 호출한다. 타이머(피격·잠금), 배속, 흰색 플래시, 돌진, 히트 신호를 갱신한다.
+func advance(delta: float) -> void:
+	if _anim == null:
+		return
+	var dt := delta * _time_rate
+	if _hurt_t > 0.0:
+		_hurt_t = maxf(0.0, _hurt_t - dt)
+		if _hurt_t <= 0.0:
+			_restore_base()
+	if _lock_t > 0.0:
+		_lock_t = maxf(0.0, _lock_t - dt)
+		if _lock_t <= 0.0:
+			_end_lock()
+	_anim.speed_scale = _rate * _time_rate
+	var k := flash
+	_anim.modulate = Color(1.0 + 0.9 * k, 1.0 + 0.9 * k, 1.0 + 0.9 * k, 1.0)
+	position.x = _feet.x + lunge_px
+	while _hit_next < _hits.size() and _anim.frame >= _hits[_hit_next]:
+		hit_frame.emit(_hit_next)
+		_hit_next += 1
+
+
+# ---------- 내부 ----------
+
+## 상태 이름 -> 재생할 애니메이션. 원본이 대기(idle)로 대체되는 상태는 대기 루프로 바꾼다
+## (hurt/guard 등을 idle 프레임으로 한 번만 재생하면 멈춰 보이기 때문).
+func _anim_name(s: StringName) -> StringName:
+	var src := SpriteLibrary.resolve_state(_states, String(s))
+	if src.is_empty() or src == "idle":
+		return &"idle"
+	return s
+
+
+func _offset_for(anim: StringName) -> Vector2:
+	var off: Vector2 = _offsets.get(anim, _offsets.get(&"idle", Vector2.ZERO))
+	if not facing_right:
+		off.x = -off.x
+	return off
+
+
+func _play(anim: StringName) -> void:
+	_anim.animation = anim
+	_anim.frame = 0
+	_anim.frame_progress = 0.0
+	_anim.offset = _offset_for(anim)
+	_anim.speed_scale = _rate * _time_rate
+	_anim.play(anim)
+	_setup_hits(anim)
+
+
+func _setup_hits(anim: StringName) -> void:
+	_hits.clear()
+	_hit_next = 0
+	var s := String(anim)
+	if not s.begins_with("skill_") or not _states.has(s):
+		return
+	var n := _anim.sprite_frames.get_frame_count(anim)
+	for f in SpriteLibrary.skill_hit_times(unit_id, s.substr(6).to_int(), star):
+		_hits.append(clampi(roundi(f * float(maxi(n - 1, 1))), 0, maxi(n - 1, 0)))
+
+
+func _restore_base() -> void:
+	if _state == &"idle" or _state == &"move":
+		play_state(_base, 1.0, true)
+
+
+func _end_lock() -> void:
+	var want := _pending
+	_pending = &""
+	if want == &"":
+		want = _base
+	play_state(want, 1.0, true)
+
+
+func _on_anim_finished() -> void:
+	if not is_instance_valid(self) or _anim == null:
+		return
+	anim_finished.emit(_state)
+	if _state in ACTION_ANIMS and _lock_t <= 0.0 and _hurt_t <= 0.0:
+		play_state(&"idle", 1.0, true)
+
+
+func _start_bob() -> void:
+	_stop_bob()
+	if not is_inside_tree():
+		return
+	_bob_tw = create_tween().set_loops()
+	_bob_tw.tween_property(self, "position:y", _feet.y - BOB_AMP, BOB_TIME).set_trans(Tween.TRANS_SINE)
+	_bob_tw.tween_property(self, "position:y", _feet.y, BOB_TIME).set_trans(Tween.TRANS_SINE)
+	_lean_tw = create_tween().set_loops()
+	_lean_tw.tween_property(_anim, "rotation", LEAN_RAD, LEAN_TIME).set_trans(Tween.TRANS_SINE)
+	_lean_tw.tween_property(_anim, "rotation", -LEAN_RAD, LEAN_TIME).set_trans(Tween.TRANS_SINE)
+	set_time_rate(_time_rate)
+
+
+func _stop_bob() -> void:
+	if _bob_tw != null and _bob_tw.is_valid():
+		_bob_tw.kill()
+	if _lean_tw != null and _lean_tw.is_valid():
+		_lean_tw.kill()
+	_bob_tw = null
+	_lean_tw = null
+	position.y = _feet.y
+	if _anim != null:
+		_anim.rotation = 0.0

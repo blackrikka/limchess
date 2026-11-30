@@ -14,8 +14,8 @@ func _ready() -> void:
 		if a.begins_with("--out="):
 			_out_dir = a.substr(6)
 	DirAccess.make_dir_recursive_absolute(_out_dir)
-	if "--anim-shots" in OS.get_cmdline_user_args():
-		call_deferred("_run_anim_shots")
+	if "--persona-shots" in OS.get_cmdline_user_args():
+		call_deferred("_run_persona_shots")
 	elif "--battle-shots" in OS.get_cmdline_user_args():
 		call_deferred("_run_battle_shots")
 	else:
@@ -65,37 +65,98 @@ func _run_battle_shots() -> void:
 	get_tree().quit(0)
 
 
-## 포즈별 비교 샷(--anim-shots --skin-all=...). 보드를 멈추고 각 칸에 포즈 하나씩 고정해 찍는다.
-## 윗줄: idle/move/hurt/guard, 아랫줄: skill_1/skill_2/skill_3/dead. 왼쪽 = 아군, 오른쪽 = 적(반전).
-func _run_anim_shots() -> void:
+## 페르소나별 포즈 보드(--persona-shots). 페르소나마다 보드를 하나 만들고(일시정지), 칸마다 포즈를 고정해 찍는다.
+## 윗줄 왼쪽→오른쪽: idle / move / hurt / guard, 아랫줄: skill_1 / skill_2 / skill_3 / dead.
+## 아군(왼쪽)은 오른쪽을 보고, 적(오른쪽)은 같은 포즈를 좌우 반전해 보여 준다. 스킬은 첫 적중 프레임에서 멈춘다.
+## 옵션: --personas=key1,key2 (기본 전부), --stars=1,2,3 (기본: 폼이 있는 만큼). 출력은 --out 폴더.
+const POSE_ORDER := ["idle", "move", "hurt", "guard", "skill_1", "skill_2", "skill_3", "dead"]
+
+
+func _run_persona_shots() -> void:
+	var keys: Array = _arg_list("--personas=")
+	if keys.is_empty():
+		keys = _all_personas()
+	var stars_arg: Array = _arg_list("--stars=")
+	for key in keys:
+		var stars: Array = stars_arg if not stars_arg.is_empty() else _form_stars(String(key))
+		for st in stars:
+			await _pose_board(String(key), int(String(st)))
+	print("PERSONA_SHOTS done")
+	get_tree().quit(0)
+
+
+func _arg_list(prefix: String) -> Array:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with(prefix):
+			return Array(a.substr(prefix.length()).split(",", false))
+	return []
+
+
+func _all_personas() -> Array:
+	var out: Array = []
+	var root := SpriteLibrary._root_dir()
+	for d in DirAccess.get_directories_at(root):
+		if FileAccess.file_exists(root + "/" + d + "/meta.json"):
+			out.append(d)
+	out.sort()
+	return out
+
+
+## 폼 목록을 star 값으로(폼 II = star 2, III = star 3). 폼이 없으면 [1].
+func _form_stars(key: String) -> Array:
+	var forms: Dictionary = SpriteLibrary._read_dir_meta(key).get("forms", {})
+	if forms.is_empty():
+		return [1]
+	var out: Array = []
+	for k in forms.keys():
+		out.append(int(k))
+	out.sort()
+	return out
+
+
+func _pose_board(key: String, star_level: int) -> void:
+	# 페르소나 오버라이드: 이 보드의 모든 유닛이 key 페르소나를 쓴다.
+	Unit._skin_args_ready = true
+	Unit._sprites_disabled = false
+	Unit._skin_override = key
+	SpriteLibrary._ensure_skins()
+	SpriteLibrary._skins[Unit.SKIN_OVERRIDE_KEY] = key
 	var board := BattleBoard.new()
 	add_child(board)
-	await _wait(0.2)
 	var ps: Array = []
 	var es: Array = []
 	for y in 2:
 		for x in 4:
-			ps.append({"unit_id": "lcb_meursault", "star": 1, "gifts": [], "cell": Vector2i(x, y)})
-			es.append({"unit_id": "lcb_meursault", "star": 1, "gifts": [], "cell": Vector2i(7 - x, y)})
+			ps.append({"unit_id": "lcb_meursault", "star": star_level, "gifts": [], "cell": Vector2i(x, y)})
+			es.append({"unit_id": "lcb_meursault", "star": star_level, "gifts": [], "cell": Vector2i(7 - x, y)})
 	board.start(ps, es, {})
 	board.paused = true
-	var poses := ["idle", "move", "hurt", "guard", "skill_1", "skill_2", "skill_3", "dead"]
 	for u in board.units:
-		u.set_process(false)
 		var xi: int = u.cell.x if u.team == 0 else 7 - u.cell.x
-		var pose: String = poses[u.cell.y * 4 + xi]
-		if u.sprite == null:
-			continue
-		var sf: SpriteFrames = u.sprite.sprite_frames
-		u._play(pose, 1.0)
-		if sf.has_animation(pose) and sf.get_frame_count(pose) > 1:
-			u.sprite.frame = sf.get_frame_count(pose) / 2
-			u.sprite.frame_progress = 0.0
-		u.sprite.pause()
-		print("POSE %s team=%d cell=%s anim=%s offset=%s scale=%.3f flip=%s" % [pose, u.team, str(u.cell), u.sprite.animation, str(u.sprite.offset), u.sprite.scale.x, str(u.sprite.flip_h)])
-	await _snap("anim_all")
-	print("ANIM_SHOTS done")
-	get_tree().quit(0)
+		_set_pose(u, POSE_ORDER[u.cell.y * 4 + xi])
+	await _snap("%s_s%d" % [key, star_level])
+	print("POSE_BOARD %s star=%d skin=%s" % [key, star_level, str(board.units.size() > 0 and board.units[0].has_skin_sprite())])
+	board.queue_free()
+	await _wait(0.1)
+
+
+## 유닛 하나에 포즈를 고정한다(보드가 일시정지 상태라 재생되지 않는다). 스킬은 첫 적중 프레임, 나머지는 중간 프레임.
+func _set_pose(u: Unit, pose: String) -> void:
+	var v: UnitSprite = u.view
+	if v == null or not v.is_skinned():
+		return
+	match pose:
+		"hurt":
+			v.hurt(30.0)
+		_:
+			v.play_state(StringName(pose), 1.0, true)
+	var anim := v.current_anim()
+	var n := v.anim_node().sprite_frames.get_frame_count(anim)
+	var f := n / 2
+	var hits := v.hit_frames()
+	if pose.begins_with("skill") and not hits.is_empty():
+		f = hits[0]
+	v.freeze_at(f)
 
 
 func _run() -> void:

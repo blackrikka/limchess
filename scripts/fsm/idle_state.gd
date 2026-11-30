@@ -7,6 +7,10 @@ func _init(u: Unit, sm: StateMachine) -> void:
 	super(u, sm)
 
 
+func enter() -> void:
+	unit.pose(&"idle")
+
+
 func update(_delta: float) -> void:
 	var nxt: StringName = unit.decide()
 	if nxt != &"idle":

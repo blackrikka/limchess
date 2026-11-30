@@ -14,6 +14,7 @@ func _init(u: Unit, sm: StateMachine) -> void:
 
 
 func enter() -> void:
+	unit.pose(&"stagger")
 	_t = 0.0
 	_dur = unit.stagger_dur
 	unit.pending_skill = {}

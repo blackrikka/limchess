@@ -5,3 +5,7 @@ extends State
 
 func _init(u: Unit, sm: StateMachine) -> void:
 	super(u, sm)
+
+
+func enter() -> void:
+	unit.pose(&"clash")

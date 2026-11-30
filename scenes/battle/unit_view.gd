@@ -7,7 +7,7 @@ extends Node2D
 const STAR_MULT := [1.0, 1.8, 3.2]
 const MAX_SP := 45
 ## 스킨 유닛: 아이들 스프라이트를 이 높이(화면 px)로 그리고, 발 위치는 칸 중심 기준 아래쪽.
-const SKIN_HEIGHT_PX := 130.0
+const SKIN_HEIGHT_PX := 150.0
 const SKIN_FEET_Y := 40.0
 ## 원본 스프라이트의 공격 방향은 오른쪽. 아군은 그대로, 적은 좌우 반전.
 const SKIN_NATIVE_FACES_RIGHT := true
@@ -15,8 +15,11 @@ const SKIN_OVERRIDE_KEY := "__skin_all__"
 const SKIN_HURT_TIME := 0.2
 const SKIN_BASIC_MIN := 0.6
 const SKIN_BASIC_MAX := 1.2
-const SKIN_SKILL_MIN := 0.9
-const SKIN_SKILL_MAX := 2.0
+## 스킬 gif도 0.6~1.2초 안에 들어가도록 재생 배율을 맞춘다(원본이 짧으면 느리게, 길면 빠르게).
+const SKIN_SKILL_MIN := 0.6
+const SKIN_SKILL_MAX := 1.2
+## HUD(바·칩·이름)는 같은 행의 스프라이트보다 위, 아랫줄 스프라이트보다도 위에 그린다(z 상대값).
+const SKIN_HUD_Z := 19
 const ROW_Z := 10
 const CASTER_Z := 5
 
@@ -114,13 +117,15 @@ var _neutral_foe: TeamSynergy = null
 
 # 스프라이트(스킨) 연출. sprite가 null이면 기존 플레이트 드로잉을 쓴다.
 var skin_id := ""
-var sprite: AnimatedSprite2D = null
-var _rate := 1.0             # 액션 길이에 맞춘 재생 배율(배속 제외)
-var _pose := ""
-var _bob_tw: Tween = null
+## 스프라이트 재생 컴포넌트(scenes/battle/unit_sprite.gd). 스킨이 없으면 null이고 플레이트를 그린다.
+var view: UnitSprite = null
+var _hud: Node2D = null      # 스킨 유닛의 HUD(바·칩·이름). 스프라이트보다 위에 그리려고 자식 노드로 둔다.
 var _lunge_proc := false     # 스킬 gif가 없을 때: 이동 포즈 + 절차적 돌진
-var _hurt_t := 0.0
-var _len_cache: Dictionary = {}
+
+## 내부 AnimatedSprite2D(테스트·스크린샷용). 스킨이 없으면 null.
+var sprite: AnimatedSprite2D:
+	get:
+		return view.anim_node() if view != null else null
 
 
 ## unit_data: UnitData, gift_list: Array[String], modifiers: 전투 변조 사전.
@@ -197,9 +202,13 @@ static func _init_skin_args() -> void:
 		_skin_override = OS.get_environment("LIMCHESS_SKIN_ALL").strip_edges()
 	if not _skin_override.is_empty():
 		SpriteLibrary._ensure_skins()
-		SpriteLibrary._skins[SKIN_OVERRIDE_KEY] = _skin_override
+		# 유닛 ID(예: lcb_gregor)를 주면 skins.json으로 persona로 바꾼다. persona 키는 그대로 쓴다.
+		var persona := _skin_override
+		if SpriteLibrary._skins.has(persona):
+			persona = String(SpriteLibrary._skins[persona])
+		SpriteLibrary._skins[SKIN_OVERRIDE_KEY] = persona
 		if not SpriteLibrary.has_skin(SKIN_OVERRIDE_KEY):
-			push_warning("skin-all: persona '%s' has no assets (placeholder used)" % _skin_override)
+			push_warning("skin-all: persona '%s' has no assets (placeholder used)" % persona)
 
 
 ## 유닛의 스킨 ID. 오버라이드가 있으면 가상 키, --no-sprites면 "", 아니면 unit_id 그대로.
@@ -238,18 +247,22 @@ func _build_skin() -> void:
 	var sf := SpriteLibrary.get_frames(skin_id, star)
 	if sf == null:
 		return
-	sprite = AnimatedSprite2D.new()
-	sprite.name = "Skin"
-	sprite.sprite_frames = sf
-	sprite.centered = false  # offset = 발 기준 좌상단(SpriteLibrary.get_offset)
-	var sc := SpriteLibrary.get_scale_for_height(skin_id, SKIN_HEIGHT_PX, star)
-	sprite.scale = Vector2(sc, sc)
-	sprite.position = Vector2(0.0, SKIN_FEET_Y)
-	# flip_h는 캔버스 중심축 기준 반전이라 발 기준 offset은 바뀌지 않는다.
-	sprite.flip_h = (team == 1) if SKIN_NATIVE_FACES_RIGHT else (team == 0)
-	sprite.animation_finished.connect(_on_skin_anim_finished)
-	add_child(sprite)
-	_play("idle", 1.0)
+	view = UnitSprite.new()
+	view.name = "Skin"
+	add_child(view)
+	# 원본은 오른쪽을 본다(SKIN_NATIVE_FACES_RIGHT). 아군은 그대로, 적은 반전.
+	var right := (team == 0) == SKIN_NATIVE_FACES_RIGHT
+	if not view.setup(skin_id, star, right, SKIN_HEIGHT_PX):
+		view.queue_free()
+		view = null
+		skin_id = ""
+		return
+	view.set_feet(Vector2(0.0, SKIN_FEET_Y))
+	_hud = Node2D.new()
+	_hud.name = "Hud"
+	_hud.z_index = SKIN_HUD_Z
+	add_child(_hud)
+	_hud.draw.connect(_draw_skin_hud.bind(_hud))
 
 
 ## 스킨이 실제로 있는지(플레이트 대신 스프라이트를 그리는지).
@@ -265,65 +278,43 @@ func _battle_rate() -> float:
 	return float(board.speed_scale)
 
 
-func _anim_len(anim: String) -> float:
-	if sprite == null or sprite.sprite_frames == null or not sprite.sprite_frames.has_animation(anim):
-		return 0.0
-	if _len_cache.has(anim):
-		return _len_cache[anim]
-	var sf := sprite.sprite_frames
-	var total := 0.0
-	for i in sf.get_frame_count(anim):
-		total += sf.get_frame_duration(anim, i)
-	var v := total / maxf(sf.get_animation_speed(anim), 0.001)
-	_len_cache[anim] = v
-	return v
-
-
-func _play(anim: String, rate: float) -> void:
-	if sprite == null or sprite.sprite_frames == null or not sprite.sprite_frames.has_animation(anim):
+## 상태 진입점(FSM 상태가 enter에서 부른다). 스킨이 없으면 무시. idle/move/clash/stagger/dead는 절차적 돌진을 끈다.
+func pose(pose_name: StringName) -> void:
+	if view == null:
 		return
-	_rate = rate
-	if sprite.animation != anim:
-		sprite.animation = anim
-	sprite.offset = SpriteLibrary.get_offset(skin_id, anim, star)
-	sprite.frame = 0
-	sprite.frame_progress = 0.0
-	sprite.play(anim)
-	sprite.speed_scale = _rate * _battle_rate()
+	if pose_name in [&"idle", &"move", &"clash", &"stagger", &"dead"]:
+		_lunge_proc = false
+	# 합(clash)·경직·사망은 잠금 중이어도 바로 적용한다. 대기/이동은 잠금이 끝날 때까지 보류된다.
+	view.play_state(pose_name, 1.0, pose_name in [&"clash", &"stagger", &"dead"])
 
 
 ## 공격/스킬 액션을 논리 시간 logic_dur에 맞춰 재생한다. gif가 없으면 이동 포즈 + 절차적 돌진.
 func start_action(anim: String, logic_dur: float) -> void:
 	_lunge_proc = false
-	if sprite == null:
+	if view == null:
 		return
-	var nat := _anim_len(anim)
-	if nat > 0.0 and SpriteLibrary.has_real_state(skin_id, anim, star):
-		_pose = anim
-		_play(anim, nat / maxf(logic_dur, 0.05))
-	else:
-		_pose = "move"
-		_lunge_proc = true
-		_stop_bob()
-		_play("move", 1.0)
+	if view.play_action(StringName(anim), logic_dur):
+		return
+	_lunge_proc = true
+	view.play_state(&"move", 1.0, true)
 
 
 ## 평타 논리 길이. 스킨이 있으면 skill_1 gif 길이를 0.6~1.2초로 잡고 공속으로 나눈다.
 func basic_duration() -> float:
-	if sprite == null or not SpriteLibrary.has_real_state(skin_id, "skill_1", star):
+	if view == null or not SpriteLibrary.has_real_state(skin_id, "skill_1", star):
 		return AttackState.DURATION
-	var base := clampf(_anim_len("skill_1"), SKIN_BASIC_MIN, SKIN_BASIC_MAX)
+	var base := clampf(view.natural_length(&"skill_1"), SKIN_BASIC_MIN, SKIN_BASIC_MAX)
 	return base / clampf(attack_speed(), 0.5, 2.0)
 
 
 ## 마나 스킨 길이. gif가 없으면 기본 0.9초.
 func skill_duration(skill: SkillData) -> float:
-	if sprite == null:
+	if view == null:
 		return SkillState.DURATION
 	var anim := skill_anim_name(skill)
 	if not SpriteLibrary.has_real_state(skin_id, anim, star):
 		return SkillState.DURATION
-	return clampf(_anim_len(anim), SKIN_SKILL_MIN, SKIN_SKILL_MAX)
+	return clampf(view.natural_length(StringName(anim)), SKIN_SKILL_MIN, SKIN_SKILL_MAX)
 
 
 ## 스킬 객체 -> 애니메이션 이름. 평타 skill_1, 스킬은 star 규칙(pick_skill)에 맞춰 skill_2 / skill_3.
@@ -351,67 +342,28 @@ func hit_times_for(anim: String, n: int, dur: float) -> Array:
 	return out
 
 
+## 매 프레임: 배속, 흰색 플래시, 절차적 돌진, z 순서를 맞추고 스프라이트 타이머를 진행한다.
+## 포즈 전환은 FSM 상태 진입점(pose / start_action / hurt)이 맡으므로 여기서는 상태를 읽지 않는다.
 func _sync_skin(delta: float) -> void:
-	_hurt_t = maxf(0.0, _hurt_t - delta)
-	var k := clampf(flash / 0.12, 0.0, 1.0)
-	sprite.modulate = Color(1.0 + 0.9 * k, 1.0 + 0.9 * k, 1.0 + 0.9 * k, 1.0)
-	sprite.speed_scale = _rate * _battle_rate()
-	if _bob_tw != null and _bob_tw.is_valid():
-		_bob_tw.set_speed_scale(maxf(_battle_rate(), 0.001))
+	if view == null:
+		return
+	view.set_time_rate(_battle_rate())
+	view.set_flash(flash / 0.12)
 	var acting := state == &"skill" or state == &"attack" or state == &"clash"
 	z_index = visual_cell.y * ROW_Z + (CASTER_Z if acting else 0)
-	if not alive:
+	var proc := _lunge_proc and alive and (state == &"skill" or state == &"attack")
+	view.set_lunge(lunge * (1.0 if team == 0 else -1.0) if proc else 0.0)
+	view.advance(delta)
+	if _hud != null:
+		_hud.queue_redraw()
+
+
+## 합에서 진 쪽: 넉백 직후 counter(없으면 hurt)를 잠금 재생한다. knockback_from 이 맨 앞에서 부른다.
+func _clash_recoil() -> void:
+	if view == null:
 		return
-	# 절차적 돌진: 평타/스킬 중 unit.lunge 값만큼 상대 쪽으로 민다.
-	if _lunge_proc and (state == &"skill" or state == &"attack"):
-		sprite.position.x = lunge * (1.0 if team == 0 else -1.0)
-	elif sprite.position.x != 0.0:
-		sprite.position.x = 0.0
-	var want := _pose
-	match state:
-		&"idle":
-			want = "hurt" if _hurt_t > 0.0 else "idle"
-		&"move":
-			want = "hurt" if _hurt_t > 0.0 else "move"
-		&"clash":
-			want = "guard"
-		&"stagger":
-			want = "hurt"
-	if want != "" and want != _pose:
-		_pose = want
-		_lunge_proc = false
-		if want == "move":
-			_play("move", 1.0)
-			_start_bob()
-		else:
-			_stop_bob()
-			_play(want, 1.0)
-
-
-func _start_bob() -> void:
-	_stop_bob()
-	if sprite == null or not is_inside_tree():
-		return
-	_bob_tw = create_tween().set_loops()
-	_bob_tw.tween_property(sprite, "position:y", SKIN_FEET_Y - 2.5, 0.16).set_trans(Tween.TRANS_SINE)
-	_bob_tw.tween_property(sprite, "position:y", SKIN_FEET_Y, 0.16).set_trans(Tween.TRANS_SINE)
-
-
-func _stop_bob() -> void:
-	if _bob_tw != null and _bob_tw.is_valid():
-		_bob_tw.kill()
-	_bob_tw = null
-	if sprite != null:
-		sprite.position.y = SKIN_FEET_Y
-
-
-## 액션 애니메이션이 끝나면 대기 포즈로 돌아간다(공격/스킬 상태 종료는 각 상태가 처리).
-func _on_skin_anim_finished() -> void:
-	if not is_instance_valid(self) or sprite == null or not alive:
-		return
-	var a := String(sprite.animation)
-	if (a.begins_with("skill_") or a == "counter") and (state == &"idle" or state == &"move"):
-		_pose = ""
+	if not view.play_once(&"counter", UnitSprite.COUNTER_TIME):
+		view.play_once(&"hurt", UnitSprite.HURT_TIME)
 
 
 # ---------- 위치 ----------
@@ -453,6 +405,7 @@ func end_passing() -> void:
 
 
 func knockback_from(src: Unit) -> void:
+	_clash_recoil()
 	if board == null or src == null or not is_instance_valid(src):
 		return
 	var grid: BoardGrid = board.grid
@@ -789,9 +742,8 @@ func take_damage(amount: float, source: Variant = null, info: Dictionary = {}) -
 	if hp <= 0.0:
 		die(killer)
 		return
-	if sprite != null:
-		_hurt_t = SKIN_HURT_TIME
-		_pose = ""  # 다음 동기화에서 hurt 포즈를 처음부터 다시 재생
+	if view != null:
+		view.hurt(SKIN_HURT_TIME)
 	if stagger_idx < data.stagger_thresholds.size():
 		var need := float(data.stagger_thresholds[stagger_idx]) * max_hp
 		if stagger >= need and state != &"clash" and state != &"dead" and state != &"stagger":
@@ -846,11 +798,10 @@ func die(killer: Variant = null) -> void:
 	machine.change(&"dead")
 
 
+## 사망 연출: 'dead' 포즈(원본이 없으면 SpriteLibrary가 hurt 프레임으로 대체)를 멈춰 두고 페이드 아웃.
 func start_fade() -> void:
-	if sprite != null:
-		_stop_bob()
-		_pose = "dead"
-		_play("dead", 1.0)  # 'dead'가 없는 페르소나는 SpriteLibrary가 hurt로 대체한다
+	if view != null:
+		view.play_state(&"dead", 1.0, true)
 	var tw := create_tween()
 	tw.tween_property(self, "modulate:a", 0.0, 0.8)
 	tw.tween_callback(queue_free)
@@ -903,9 +854,8 @@ func _sp_color() -> Color:
 func _draw() -> void:
 	if data == null:
 		return
-	if sprite != null:
-		_draw_skin_hud()
-		return
+	if view != null:
+		return  # 스킨 유닛의 HUD는 _hud 자식이 그린다(스프라이트 위 z).
 	var fnt: Font = ThemeDB.fallback_font
 	var col := _sinner_color()
 	var flip := team == 1
@@ -940,13 +890,13 @@ func _draw() -> void:
 	var hp_ratio := clampf(hp / max_hp, 0.0, 1.0) if max_hp > 0.0 else 0.0
 	draw_rect(Rect2(-40, 19, 80, 5), LimbusTheme.PANEL_LIGHT)
 	draw_rect(Rect2(-40, 19, 80.0 * hp_ratio, 5), LimbusTheme.HP_GREEN)
-	_draw_shield_bar(Vector2(-40, 19), hp_ratio, 5.0)
+	_draw_shield_bar(self, Vector2(-40, 19), hp_ratio, 5.0)
 	draw_rect(Rect2(-40, 26, 80, 3), LimbusTheme.PANEL_LIGHT)
 	draw_rect(Rect2(-40, 26, 80.0 * clampf(mana / max_mana, 0.0, 1.0), 3), LimbusTheme.MANA)
 
 	# 키워드 칩 줄(§1.3) · 진동 게이지 힌트
-	_draw_chips(fnt, Vector2(-60, 31))
-	_draw_gauge_hint(Vector2(-40, 45))
+	_draw_chips(self, fnt, Vector2(-60, 31))
+	_draw_gauge_hint(self, Vector2(-40, 45))
 
 	if state == &"clash":
 		draw_rect(plate.grow(3.0), LimbusTheme.GOLD, false, 2.0)
@@ -954,54 +904,56 @@ func _draw() -> void:
 		draw_string(fnt, Vector2(-40, 56), "STAGGER", HORIZONTAL_ALIGNMENT_CENTER, 80.0, 10, LimbusTheme.GOLD)
 
 
-## 스킨 유닛 HUD. 스프라이트 머리 위에 이름/별/SP, 발 아래에 체력·마나 바, 아래에 칩 줄을 둔다.
-func _draw_skin_hud() -> void:
+## 스킨 유닛 HUD(_hud 자식 노드가 cv로 그린다). 스프라이트 머리 위에 이름·별·SP, 발 아래에 체력·마나 바와 칩 줄.
+## 자식 노드는 스프라이트보다 높은 z에 두어, 같은 행·아랫줄 스프라이트에 가려지지 않는다. 이름은 한 번만 그린다.
+func _draw_skin_hud(cv: CanvasItem) -> void:
+	if data == null:
+		return
 	var fnt: Font = ThemeDB.fallback_font
-	var top := SKIN_FEET_Y - SKIN_HEIGHT_PX   # 아이들 머리 위치
-	# 이름은 한 번만(머리 위 중앙)
-	draw_string_outline(fnt, Vector2(-40, top - 6), data.display_name, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 10, 3, Color(0, 0, 0, 0.85))
-	draw_string(fnt, Vector2(-40, top - 6), data.display_name, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 10, LimbusTheme.BONE)
-	# 성급 별 (왼쪽 위)
+	var top := SKIN_FEET_Y - SKIN_HEIGHT_PX   # 아이들 머리 위치(유닛 원점 기준)
+	cv.draw_string_outline(fnt, Vector2(-40, top - 4), data.display_name, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 9, 3, Color(0, 0, 0, 0.85))
+	cv.draw_string(fnt, Vector2(-40, top - 4), data.display_name, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 9, LimbusTheme.BONE)
+	# 성급 별 (이름 왼쪽)
 	for i in star:
-		draw_circle(Vector2(-54.0 + float(i) * 7.0, top - 10.0), 2.6, LimbusTheme.GOLD)
-	# SP (오른쪽 위)
-	draw_circle(Vector2(50, top - 10.0), 6.5, _sp_color())
-	draw_string(fnt, Vector2(40, top - 6.5), str(sp), HORIZONTAL_ALIGNMENT_CENTER, 20.0, 8, LimbusTheme.BONE)
+		cv.draw_circle(Vector2(-54.0 + float(i) * 7.0, top - 12.0), 2.6, LimbusTheme.GOLD)
+	# SP (이름 오른쪽)
+	cv.draw_circle(Vector2(50, top - 12.0), 6.5, _sp_color())
+	cv.draw_string(fnt, Vector2(40, top - 9.0), str(sp), HORIZONTAL_ALIGNMENT_CENTER, 20.0, 8, LimbusTheme.BONE)
 	# 체력 / 마나 바 (발 아래)
 	var hp_ratio := clampf(hp / max_hp, 0.0, 1.0) if max_hp > 0.0 else 0.0
-	draw_rect(Rect2(-40, 44, 80, 4), LimbusTheme.PANEL_LIGHT)
-	draw_rect(Rect2(-40, 44, 80.0 * hp_ratio, 4), LimbusTheme.HP_GREEN)
-	_draw_shield_bar(Vector2(-40, 44), hp_ratio, 4.0)
-	draw_rect(Rect2(-40, 50, 80, 3), LimbusTheme.PANEL_LIGHT)
-	draw_rect(Rect2(-40, 50, 80.0 * clampf(mana / max_mana, 0.0, 1.0), 3), LimbusTheme.MANA)
-	# 키워드 칩 줄 (발 아래, 바 밑)
-	_draw_chips(fnt, Vector2(-60, 56))
-	_draw_gauge_hint(Vector2(-40, 71))
+	cv.draw_rect(Rect2(-40, 46, 80, 4), LimbusTheme.PANEL_LIGHT)
+	cv.draw_rect(Rect2(-40, 46, 80.0 * hp_ratio, 4), LimbusTheme.HP_GREEN)
+	_draw_shield_bar(cv, Vector2(-40, 46), hp_ratio, 4.0)
+	cv.draw_rect(Rect2(-40, 52, 80, 3), LimbusTheme.PANEL_LIGHT)
+	cv.draw_rect(Rect2(-40, 52, 80.0 * clampf(mana / max_mana, 0.0, 1.0), 3), LimbusTheme.MANA)
+	# 키워드 칩 줄 (바 밑), 진동 게이지 힌트
+	_draw_chips(cv, fnt, Vector2(-60, 57))
+	_draw_gauge_hint(cv, Vector2(-40, 70))
 	if state == &"clash":
-		draw_arc(Vector2(0, SKIN_FEET_Y), 34.0, 0.0, TAU, 24, LimbusTheme.GOLD, 2.0)
+		cv.draw_arc(Vector2(0, SKIN_FEET_Y - SKIN_HEIGHT_PX * 0.5), 46.0, 0.0, TAU, 32, LimbusTheme.GOLD, 2.0)
 	elif state == &"stagger":
-		draw_string(fnt, Vector2(-40, -20.0), "STAGGER", HORIZONTAL_ALIGNMENT_CENTER, 80.0, 9, LimbusTheme.GOLD)
+		cv.draw_string(fnt, Vector2(-40, top - 18.0), "STAGGER", HORIZONTAL_ALIGNMENT_CENTER, 80.0, 9, LimbusTheme.GOLD)
 
 
 ## HP 바 위 보호막(흰색 덧칠). 보호막 양만큼 HP 끝 이후부터 그린다(바 밖으로 넘지 않음).
-func _draw_shield_bar(origin: Vector2, hp_ratio: float, h: float) -> void:
+func _draw_shield_bar(cv: CanvasItem, origin: Vector2, hp_ratio: float, h: float) -> void:
 	if shield <= 0.0 or max_hp <= 0.0:
 		return
 	var x0 := origin.x + 80.0 * hp_ratio
 	var w := minf(80.0 * shield / max_hp, origin.x + 80.0 - x0)
 	if w <= 0.0:
 		return
-	draw_rect(Rect2(x0, origin.y, w, h), Color(1, 1, 1, 0.75))
+	cv.draw_rect(Rect2(x0, origin.y, w, h), Color(1, 1, 1, 0.75))
 
 
-func _draw_gauge_hint(origin: Vector2) -> void:
+func _draw_gauge_hint(cv: CanvasItem, origin: Vector2) -> void:
 	if tremor_gauge < GAUGE_HINT:
 		return
-	draw_rect(Rect2(origin, Vector2(80.0 * clampf(tremor_gauge, 0.0, 1.0), 2.0)), LimbusTheme.GOLD)
+	cv.draw_rect(Rect2(origin, Vector2(80.0 * clampf(tremor_gauge, 0.0, 1.0), 2.0)), LimbusTheme.GOLD)
 
 
 ## 키워드 칩 줄(§1.3): 칩당 폭 30, 최대 4개(넘치면 마지막 칸 +N). 배경 검정 70%, 글자 키워드 색.
-func _draw_chips(fnt: Font, origin: Vector2) -> void:
+func _draw_chips(cv: CanvasItem, fnt: Font, origin: Vector2) -> void:
 	if status == null:
 		return
 	var kws: Array = []
@@ -1013,18 +965,18 @@ func _draw_chips(fnt: Font, origin: Vector2) -> void:
 		return
 	var show := n if n <= CHIP_MAX else CHIP_MAX - 1
 	for i in show:
-		_draw_chip(fnt, origin + Vector2(float(i) * CHIP_W, 0.0), int(kws[i]))
+		_draw_chip(cv, fnt, origin + Vector2(float(i) * CHIP_W, 0.0), int(kws[i]))
 	if n > CHIP_MAX:
 		var pos := origin + Vector2(float(show) * CHIP_W, 0.0)
-		draw_rect(Rect2(pos, Vector2(CHIP_W - 1.0, CHIP_H)), Color(0, 0, 0, 0.7))
-		draw_string(fnt, pos + Vector2(2.0, 9.0), "+%d" % (n - show), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, LimbusTheme.BONE)
+		cv.draw_rect(Rect2(pos, Vector2(CHIP_W - 1.0, CHIP_H)), Color(0, 0, 0, 0.7))
+		cv.draw_string(fnt, pos + Vector2(2.0, 9.0), "+%d" % (n - show), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, LimbusTheme.BONE)
 
 
-func _draw_chip(fnt: Font, pos: Vector2, kw: int) -> void:
+func _draw_chip(cv: CanvasItem, fnt: Font, pos: Vector2, kw: int) -> void:
 	var info: Array = KeywordRules.CHIP.get(kw, ["?", LimbusTheme.BONE])
 	var col: Color = info[1]
-	draw_rect(Rect2(pos, Vector2(CHIP_W - 1.0, CHIP_H)), Color(0, 0, 0, 0.7))
-	draw_string(fnt, pos + Vector2(2.0, 9.0), _chip_text(kw), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, col)
+	cv.draw_rect(Rect2(pos, Vector2(CHIP_W - 1.0, CHIP_H)), Color(0, 0, 0, 0.7))
+	cv.draw_string(fnt, pos + Vector2(2.0, 9.0), _chip_text(kw), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, col)
 
 
 ## 칩 문자: CHARGE는 "충 p", 나머지는 "글자 p·c".

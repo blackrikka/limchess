@@ -18,6 +18,7 @@ func _init(u: Unit, sm: StateMachine) -> void:
 
 
 func enter() -> void:
+	unit.pose(&"move")
 	_path = PackedVector2Array()
 	_idx = 0
 	_repath = 0.0
