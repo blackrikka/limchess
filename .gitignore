@@ -1,3 +1,4 @@
 .godot/
 *.import~
 assets/sprites/
+.godot_import.log
