@@ -26,6 +26,10 @@ var clash: ClashManager = null
 var tick_hook: Callable = Callable()
 
 var _finished := false
+var _home := Vector2.ZERO
+var _shake_t := 0.0
+var _shake_len := 0.0
+var _shake_amp := 0.0
 var _popups: Array = []
 var _ui: CanvasLayer = null
 var _time_label: Label = null
@@ -38,6 +42,7 @@ func _ready() -> void:
 	var vp := get_viewport_rect().size
 	var board_size := Vector2(BoardGrid.COLS * BoardGrid.CELL_W, BoardGrid.ROWS * BoardGrid.CELL_H)
 	position = (vp - board_size) * 0.5 + Vector2(0, 10)
+	_home = position
 
 
 func _exit_tree() -> void:
@@ -200,7 +205,28 @@ func _process(delta: float) -> void:
 	step(delta)
 	_update_popups(delta)
 	_update_ui()
+	_update_shake(delta)
 	queue_redraw()
+
+
+## 마나 스킨 시전 시 보드 흔들림(UI는 CanvasLayer라 영향 없음).
+func shake(duration: float, amp: float) -> void:
+	_shake_t = maxf(_shake_t, duration)
+	_shake_len = maxf(_shake_len, duration)
+	_shake_amp = maxf(_shake_amp, amp)
+
+
+func _update_shake(delta: float) -> void:
+	if _shake_t <= 0.0:
+		return
+	_shake_t = maxf(0.0, _shake_t - delta)
+	var a := _shake_amp * (_shake_t / maxf(_shake_len, 0.001))
+	if _shake_t <= 0.0:
+		position = _home
+		_shake_amp = 0.0
+		_shake_len = 0.0
+	else:
+		position = _home + Vector2(randf_range(-a, a), randf_range(-a, a))
 
 
 ## 전투 한 틱. delta는 Engine.time_scale이 적용된 실시간 델타(_process와 동일 의미).

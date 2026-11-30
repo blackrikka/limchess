@@ -16,6 +16,7 @@ var _pre := false
 var _requested := false
 var _next := 0
 var _hits: Array = []
+var _dur := DURATION
 
 
 func _init(u: Unit, sm: StateMachine) -> void:
@@ -44,8 +45,13 @@ func enter() -> void:
 		_target = unit.target
 		if unit.status.consume_charge():
 			_power *= CHARGE_MULT
+	_dur = DURATION
 	if _skill != null:
+		_dur = unit.skill_duration(_skill)
 		_hits = _compute_hits()
+		unit.start_action(unit.skill_anim_name(_skill), _dur)
+		if _skill != unit.basic_skill() and unit.has_skin_sprite() and unit.board != null:
+			unit.board.shake(0.25, 6.0)
 
 
 func update(delta: float) -> void:
@@ -61,7 +67,7 @@ func update(delta: float) -> void:
 		if machine.current != self:
 			return
 	_elapsed += delta
-	unit.lunge = sin(clampf(_elapsed / DURATION, 0.0, 1.0) * PI) * 8.0
+	unit.lunge = sin(clampf(_elapsed / _dur, 0.0, 1.0) * PI) * 8.0
 	while _next < _hits.size() and _elapsed >= float(_hits[_next]):
 		var tgt = _resolve_target()
 		if tgt == null:
@@ -75,7 +81,7 @@ func update(delta: float) -> void:
 		_next += 1
 		if machine.current != self:
 			return
-	if _elapsed >= DURATION:
+	if _elapsed >= _dur:
 		machine.change(&"idle")
 
 
@@ -94,6 +100,10 @@ func _resolve_target():
 
 func _compute_hits() -> Array:
 	var n := maxi(1, _skill.coin_count)
+	# 스킨 gif의 적중 프레임이 있으면 그 시점을 쓴다(애니메이션과 타격 동기화).
+	var from_gif: Array = unit.hit_times_for(unit.skill_anim_name(_skill), n, _dur)
+	if not from_gif.is_empty():
+		return from_gif
 	var out: Array = []
 	for i in n:
 		var t := (float(i) + 0.5) / float(n)
@@ -102,5 +112,5 @@ func _compute_hits() -> Array:
 			var v := float(_skill.hit_frames[i])
 			if v > 0.0 and v <= 1.0:
 				t = v
-		out.append(t * DURATION)
+		out.append(t * _dur)
 	return out

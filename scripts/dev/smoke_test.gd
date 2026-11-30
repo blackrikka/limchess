@@ -39,6 +39,7 @@ func _run() -> void:
 	await _test_battle_setup()
 	await _test_random_battles()
 	_test_planner()
+	_test_skins()
 	await _test_playtest_aids()
 	await _test_main_flow()
 	print("== result: %d passed, %d failed" % [_passes, _fails])
@@ -540,6 +541,152 @@ func _fake_unit(team: int, c: Vector2i, g: BoardGrid) -> Unit:
 	u.cell = c
 	g.occupy(c, u)
 	return u
+
+
+# ---------------------------------------------------------------- 스프라이트 스킨
+
+## 오버라이드 페르소나를 설정한다(빈 문자열이면 해제). sprite_library.gd 는 건드리지 않는다.
+func _set_skin_override(persona: String) -> void:
+	Unit._skin_args_ready = true
+	Unit._sprites_disabled = false
+	Unit._skin_override = persona
+	if not persona.is_empty():
+		SpriteLibrary._ensure_skins()
+		SpriteLibrary._skins[Unit.SKIN_OVERRIDE_KEY] = persona
+
+
+func _make_skin_unit(team: int, star_level: int = 1) -> Unit:
+	var u := Unit.new()
+	u.setup(_dr().get_unit("lcb_meursault"), star_level, team, [], {})
+	get_tree().root.add_child(u)
+	return u
+
+
+func _test_skins() -> void:
+	print("-- sprite skins")
+	var saved_override: String = Unit._skin_override
+	var saved_disabled: bool = Unit._sprites_disabled
+	var saved_ready: bool = Unit._skin_args_ready
+	# 스킨 없음(placeholder 경로): 어떤 unit_id도 스프라이트를 만들지 않고 예외가 없어야 한다.
+	_set_skin_override("")
+	var plain := _make_skin_unit(0)
+	check(not plain.has_skin_sprite(), "no skin: unit has no sprite (placeholder path)")
+	check(not SpriteLibrary.has_skin("no_such_unit_xyz"), "unknown unit_id: has_skin is false-safe")
+	plain.queue_free()
+	# --no-sprites: 오버라이드가 있어도 스킨을 끈다.
+	_set_skin_override("lcb_gregor")
+	Unit._sprites_disabled = true
+	var off := _make_skin_unit(0)
+	check(not off.has_skin_sprite() and Unit.resolve_skin_id("lcb_meursault") == "",
+		"--no-sprites disables skins even with an override")
+	off.queue_free()
+	if SpriteLibrary.has_skin(Unit.SKIN_OVERRIDE_KEY):
+		_test_skin_states()
+		_test_skin_board_rate()
+		_test_skin_sweep()
+	else:
+		print("  SKIP  skin state checks (no assets/sprites present)")
+	Unit._skin_override = saved_override
+	Unit._sprites_disabled = saved_disabled
+	Unit._skin_args_ready = saved_ready
+
+
+func _test_skin_states() -> void:
+	_set_skin_override("lcb_gregor")
+	var u := _make_skin_unit(0)
+	check(u.has_skin_sprite() and u.sprite is AnimatedSprite2D, "skinned unit builds an AnimatedSprite2D")
+	check(u.sprite.animation == "idle", "skinned unit starts in idle")
+	check(is_equal_approx(u.sprite.scale.x, SpriteLibrary.get_scale_for_height(Unit.SKIN_OVERRIDE_KEY, Unit.SKIN_HEIGHT_PX)),
+		"skin scale matches the target idle height")
+	check(not u.sprite.flip_h, "ally sprite is not mirrored")
+	var e := _make_skin_unit(1)
+	check(e.sprite.flip_h, "enemy sprite is mirrored")
+	# 평타: skill_1로 재생 후 대기 복귀
+	u.machine.change(&"attack")
+	check(u.sprite.animation == "skill_1", "attack plays skill_1")
+	u.machine.change(&"idle")
+	u._sync_skin(0.0)
+	check(u.sprite.animation == "idle", "attack ends back in idle")
+	# 마나 스킨: star 1은 skill_2 (gif가 있을 때)
+	u.machine.change(&"skill")
+	var want := u.skill_anim_name(u.pick_skill())
+	check(u.sprite.animation == want and SpriteLibrary.has_real_state(Unit.SKIN_OVERRIDE_KEY, want),
+		"skill state plays %s (real gif)" % want)
+	u.machine.change(&"idle")
+	u._sync_skin(0.0)
+	check(u.sprite.animation == "idle", "skill ends back in idle")
+	# 피격: hurt 0.2초 후 대기
+	u.take_damage(5.0, null)
+	u._sync_skin(0.0)
+	check(u.sprite.animation == "hurt", "damage plays hurt pose")
+	u._sync_skin(0.3)
+	check(u.sprite.animation == "idle", "hurt returns to idle after 0.2s")
+	# 경직: hurt 유지
+	u.machine.change(&"stagger")
+	u._sync_skin(0.0)
+	check(u.sprite.animation == "hurt", "stagger holds hurt pose")
+	u.machine.change(&"idle")
+	u._sync_skin(0.0)
+	# 사망: dead (또는 hurt 대체)
+	u.die(null)
+	check(not u.alive and (u.sprite.animation == "dead" or u.sprite.animation == "hurt"),
+		"death plays dead (or hurt fallback)")
+	u.queue_free()
+	e.queue_free()
+	# 스킬 gif가 없는 페르소나: 절차적 돌진(이동 포즈)으로 대체, 기본 길이 유지
+	_set_skin_override("tarae_nest_b2f_gregor")
+	var t := _make_skin_unit(0)
+	if not SpriteLibrary.has_real_state(Unit.SKIN_OVERRIDE_KEY, "skill_1"):
+		t.start_action("skill_1", 0.9)
+		check(t._lunge_proc and t.sprite.animation == "move", "missing skill_1 gif: procedural lunge on move pose")
+		check(t.skill_duration(t.pick_skill()) == SkillState.DURATION, "missing skill gif keeps default skill duration")
+		check(t.basic_duration() == AttackState.DURATION, "missing skill_1 gif keeps default attack duration")
+	t.machine.change(&"idle")
+	t._sync_skin(0.0)
+	check(t.sprite.animation == "idle" and not t._lunge_proc, "after lunge, unit returns to idle")
+	t.queue_free()
+
+
+func _test_skin_board_rate() -> void:
+	_set_skin_override("lcb_gregor")
+	var board := BattleBoard.new()
+	get_tree().root.add_child(board)
+	board.start([{"unit_id": "lcb_meursault", "star": 1, "gifts": [], "cell": Vector2i(1, 1)}],
+		[{"unit_id": "lcb_meursault", "star": 1, "gifts": [], "cell": Vector2i(6, 1)}], {})
+	var bu: Unit = board.units[0]
+	board.speed_scale = 2.0
+	board.paused = true
+	bu._sync_skin(0.0)
+	check(is_equal_approx(bu.sprite.speed_scale, 0.0), "paused board freezes the sprite")
+	board.paused = false
+	bu._sync_skin(0.0)
+	check(is_equal_approx(bu.sprite.speed_scale, 2.0), "sprite speed follows battle speed (2x)")
+	board.queue_free()
+
+
+## 모든 페르소나(폴더)를 한 번씩 만들고 평타/스킬/피격/사망을 돌려 예외가 없는지 본다.
+func _test_skin_sweep() -> void:
+	var root := SpriteLibrary._root_dir()
+	var built := 0
+	var total := 0
+	for d in DirAccess.get_directories_at(root):
+		if not FileAccess.file_exists(root + "/" + d + "/meta.json"):
+			continue
+		total += 1
+		_set_skin_override(d)
+		for star_level in [1, 2, 3]:
+			var u := _make_skin_unit(0, star_level)
+			if u.has_skin_sprite():
+				built += 1
+				for sk in [u.basic_skill(), u.data.skill_2, u.data.skill_3]:
+					if sk != null:
+						u.start_action(u.skill_anim_name(sk), 0.9)
+						u._sync_skin(0.05)
+				u.take_damage(3.0, null)
+				u._sync_skin(0.05)
+				u.die(null)
+			u.queue_free()
+	check(total > 0 and built == total * 3, "all %d personas build sprites for stars 1-3 (%d built)" % [total, built])
 
 
 ## 일시정지 / 배속 키 / 디버그 치트 (F2~F8)

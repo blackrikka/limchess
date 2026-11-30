@@ -130,8 +130,16 @@ class ShopCard extends Control:
 		LimbusTheme.draw_slanted_rect(self, r, LimbusTheme.PANEL, border, 8.0)
 		var plate := Rect2(Vector2(8, 8), Vector2(size.x - 16, size.y * 0.55))
 		LimbusTheme.draw_slanted_rect(self, plate, plate_color.darkened(0.5), plate_color, 6.0)
-		var initial: String = name_text.substr(0, 1)
-		draw_string(font, Vector2(0, plate.position.y + plate.size.y * 0.72), initial, HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, plate_color.lightened(0.35))
+		var card_tex: Texture2D = Unit.card_texture(unit_id, 1)
+		if card_tex != null:
+			# 스킨이 있으면 아이들 첫 프레임을 플레이트 안에 맞춘다(별도 텍스처 캐시 사용).
+			var pr := plate.grow(-2.0)
+			var ts := Vector2(card_tex.get_size())
+			var k := minf(pr.size.x / ts.x, pr.size.y / ts.y)
+			draw_texture_rect(card_tex, Rect2(pr.get_center() - ts * k * 0.5, ts * k), false)
+		else:
+			var initial: String = name_text.substr(0, 1)
+			draw_string(font, Vector2(0, plate.position.y + plate.size.y * 0.72), initial, HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, plate_color.lightened(0.35))
 		draw_string(font, Vector2(10, size.y - 30), name_text, HORIZONTAL_ALIGNMENT_LEFT, size.x - 20, 14, LimbusTheme.BONE)
 		draw_string(font, Vector2(10, size.y - 10), "COST %d" % cost, HORIZONTAL_ALIGNMENT_LEFT, size.x - 20, 13, LimbusTheme.GOLD)
 		if not affordable:

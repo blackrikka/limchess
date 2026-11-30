@@ -644,7 +644,15 @@ class SlotView extends Control:
 		LimbusTheme.draw_slanted_rect(self, r, LimbusTheme.PANEL, border, 8.0)
 		var plate := Rect2(Vector2(6, 6), Vector2(size.x - 12, size.y * 0.5))
 		LimbusTheme.draw_slanted_rect(self, plate, col.darkened(0.5), col, 6.0)
-		draw_string(font, Vector2(0, size.y * 0.42), disp.substr(0, 1), HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, col.lightened(0.35))
+		var card_tex: Texture2D = Unit.card_texture(uid, star)
+		if card_tex != null:
+			# 스킨이 있으면 아이들 첫 프레임을 플레이트 안에 맞춰 그린다.
+			var pr := plate.grow(-2.0)
+			var ts := Vector2(card_tex.get_size())
+			var k := minf(pr.size.x / ts.x, pr.size.y / ts.y)
+			draw_texture_rect(card_tex, Rect2(pr.get_center() - ts * k * 0.5, ts * k), false)
+		else:
+			draw_string(font, Vector2(0, size.y * 0.42), disp.substr(0, 1), HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, col.lightened(0.35))
 		draw_string(font, Vector2(0, size.y - 6), disp, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, LimbusTheme.BONE)
 		var stars: String = _stars_text(star)
 		draw_string(font, Vector2(6, 18), stars, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, LimbusTheme.GOLD)

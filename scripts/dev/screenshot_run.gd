@@ -14,7 +14,12 @@ func _ready() -> void:
 		if a.begins_with("--out="):
 			_out_dir = a.substr(6)
 	DirAccess.make_dir_recursive_absolute(_out_dir)
-	call_deferred("_run")
+	if "--anim-shots" in OS.get_cmdline_user_args():
+		call_deferred("_run_anim_shots")
+	elif "--battle-shots" in OS.get_cmdline_user_args():
+		call_deferred("_run_battle_shots")
+	else:
+		call_deferred("_run")
 
 
 func _wait(sec: float) -> void:
@@ -29,6 +34,68 @@ func _snap(shot_name: String) -> void:
 	var path := _out_dir.path_join(shot_name + ".png")
 	var err := img.save_png(path)
 	print("SHOT %s err=%d" % [path, err])
+
+
+## 전투 화면만 빠르게 찍는다(--battle-shots, --skin-all=<persona> 과 함께 쓴다).
+## 시점마다 유닛 상태를 로그로 남겨 스프라이트 포즈와 대조한다.
+func _run_battle_shots() -> void:
+	var board := BattleBoard.new()
+	add_child(board)
+	await _wait(0.2)
+	var ally_ids := ["lcb_meursault", "lcb_donquixote", "lcb_heathcliff"]
+	var enemy_ids := ["monster_hound", "monster_thug", "lcb_meursault"]
+	var ps: Array = []
+	var es: Array = []
+	for i in ally_ids.size():
+		ps.append({"unit_id": ally_ids[i], "star": 1 + (i % 2), "gifts": [], "cell": Vector2i(1 + i, 1 + (i % 2) * 2)})
+	for i in enemy_ids.size():
+		es.append({"unit_id": enemy_ids[i], "star": 1, "gifts": [], "cell": Vector2i(6 - i, 1 + i)})
+	board.start(ps, es, {})
+	board.speed_scale = 1.0
+	await _snap("b00_start")
+	for k in range(1, 13):
+		await _wait(0.45)
+		var line := ""
+		for u in board.units:
+			if is_instance_valid(u):
+				line += " [%s t%d %s sprite=%s]" % [u.data.unit_id, u.team, u.state, str(u.has_skin_sprite())]
+		print("STATE k=%d%s" % [k, line])
+		await _snap("b%02d" % k)
+	print("BATTLE_SHOTS done")
+	get_tree().quit(0)
+
+
+## 포즈별 비교 샷(--anim-shots --skin-all=...). 보드를 멈추고 각 칸에 포즈 하나씩 고정해 찍는다.
+## 윗줄: idle/move/hurt/guard, 아랫줄: skill_1/skill_2/skill_3/dead. 왼쪽 = 아군, 오른쪽 = 적(반전).
+func _run_anim_shots() -> void:
+	var board := BattleBoard.new()
+	add_child(board)
+	await _wait(0.2)
+	var ps: Array = []
+	var es: Array = []
+	for y in 2:
+		for x in 4:
+			ps.append({"unit_id": "lcb_meursault", "star": 1, "gifts": [], "cell": Vector2i(x, y)})
+			es.append({"unit_id": "lcb_meursault", "star": 1, "gifts": [], "cell": Vector2i(7 - x, y)})
+	board.start(ps, es, {})
+	board.paused = true
+	var poses := ["idle", "move", "hurt", "guard", "skill_1", "skill_2", "skill_3", "dead"]
+	for u in board.units:
+		u.set_process(false)
+		var xi: int = u.cell.x if u.team == 0 else 7 - u.cell.x
+		var pose: String = poses[u.cell.y * 4 + xi]
+		if u.sprite == null:
+			continue
+		var sf: SpriteFrames = u.sprite.sprite_frames
+		u._play(pose, 1.0)
+		if sf.has_animation(pose) and sf.get_frame_count(pose) > 1:
+			u.sprite.frame = sf.get_frame_count(pose) / 2
+			u.sprite.frame_progress = 0.0
+		u.sprite.pause()
+		print("POSE %s team=%d cell=%s anim=%s offset=%s scale=%.3f flip=%s" % [pose, u.team, str(u.cell), u.sprite.animation, str(u.sprite.offset), u.sprite.scale.x, str(u.sprite.flip_h)])
+	await _snap("anim_all")
+	print("ANIM_SHOTS done")
+	get_tree().quit(0)
 
 
 func _run() -> void:
