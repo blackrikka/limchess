@@ -16,8 +16,8 @@ const BASE_INCOME := 5
 const MAX_INTEREST := 5
 ## 버스 레벨 n의 누적 XP 임계값은 인덱스 n-1. 레벨 n→n+1 필요 XP = [n] - [n-1].
 const XP_THRESHOLDS := [0, 0, 2, 6, 10, 20, 36, 56, 80]
-## LCB 시너지 단계(인덱스 1/2/3 = T1/T2/T3)별 추가 무료 리롤. 단계 누적 값(T3는 T2 위에 +1 추가 → 2).
-const LCB_REROLL_BY_TIER := [0, 0, 1, 2]
+## LCB 시너지 단계(인덱스 1/2/3 = T1/T2/T3)별 추가 무료 리롤(기본 +1과 별도). 비누적: T2 +1, T3도 +1(T2 값과 동일, 누적 아님).
+const LCB_REROLL_BY_TIER := [0, 0, 1, 1]
 ## 히든 시너지(kind 3) 카운트: 고유 sinner_id 수. 적 전용(sinner_id < 0)은 제외.
 const SYNERGY_KIND_HIDDEN := 3
 const ZONE_BOARD := "board"

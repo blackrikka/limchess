@@ -103,7 +103,7 @@ func _test_lcb_tier_mapping() -> void:
 	check(gs._synergy_income_bonus({"LCB": {"tier": 0}}) == 0, "LCB none -> income 0")
 	check(gs._lcb_reroll_bonus({"LCB": {"tier": 2}}) == 0, "LCB T1 -> reroll bonus 0")
 	check(gs._lcb_reroll_bonus({"LCB": {"tier": 4}}) == 1, "LCB T2 -> reroll bonus 1")
-	check(gs._lcb_reroll_bonus({"LCB": {"tier": 6}}) == 2, "LCB T3 -> reroll bonus 2 (cumulative)")
+	check(gs._lcb_reroll_bonus({"LCB": {"tier": 6}}) == 1, "LCB T3 -> reroll bonus 1 (non-cumulative, same as T2)")
 	check(gs._lcb_reroll_bonus({}) == 0, "no LCB key -> reroll bonus 0")
 
 
