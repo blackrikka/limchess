@@ -1,0 +1,104 @@
+{
+  "LCB 수감자 그레고르": {
+    "persona_key": "lcb_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": "LCB sinner set; roster unit not yet assigned"
+  },
+  "LCE E.G.O AEDD 그레고르": {
+    "persona_key": "lce_ego_aedd_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": ""
+  },
+  "G사 일등대리 그레고르": {
+    "persona_key": "g_chief_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": ""
+  },
+  "남부 츠바이 협회 4과 그레고르": {
+    "persona_key": "zwei4_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": ""
+  },
+  "남부 리우 협회 6과 그레고르": {
+    "persona_key": "liu6_gregor",
+    "sinner": "gregor",
+    "unit_id": "liu_gregor",
+    "note": "maps to roster unit liu_gregor"
+  },
+  "라만차랜드 신부 그레고르": {
+    "persona_key": "lamancha_priest_gregor",
+    "sinner": "gregor",
+    "unit_id": "gregor_priest",
+    "note": "3 forms: I (no prefix), II_ (star 2), III_ (star 3)"
+  },
+  "료.고.파. 조수 그레고르": {
+    "persona_key": "ryogopa_assistant_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": ""
+  },
+  "밤의 송곳 카피타노 그레고르": {
+    "persona_key": "night_awl_capitano_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": ""
+  },
+  "불주먹 사무소 생존자 그레고르": {
+    "persona_key": "firefist_survivor_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": "has Skill3_Sprite pose"
+  },
+  "로보토미 E.G.O 램프 그레고르": {
+    "persona_key": "lobotomy_lamp_ego_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": ""
+  },
+  "오트쿠튀르 르루주 B2F 타래둥지 그레고르": {
+    "persona_key": "tarae_nest_b2f_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": "no Skill_*.gif; no Evade skill"
+  },
+  "장미스패너 공방 해결사 그레고르": {
+    "persona_key": "rose_spanner_fixer_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": "no Evade sprite"
+  },
+  "새벽 사무소 대표 그레고르": {
+    "persona_key": "dawn_office_head_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": "has Counter.gif"
+  },
+  "쌍갈고리 해적단 부선장 그레고르": {
+    "persona_key": "twin_hook_pirate_vice_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": ""
+  },
+  "에드가 가문 승계자 그레고르": {
+    "persona_key": "edgar_heir_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": "corresponds to roster unit 에드가 승계자 그레고르 (SINKING 4-cost, not in MVP)"
+  },
+  "흑수 - 사 그레고르": {
+    "persona_key": "heuksu_sa_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": "pack folder name has ' - '"
+  },
+  "흑운회 부조장 그레고르": {
+    "persona_key": "heukunhoe_vice_gregor",
+    "sinner": "gregor",
+    "unit_id": null,
+    "note": "folder was announced as 흑흑운회 부조장; actual name 흑운회 부조장 그레고르"
+  }
+}
