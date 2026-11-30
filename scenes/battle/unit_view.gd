@@ -4,6 +4,24 @@ extends Node2D
 
 const STAR_MULT := [1.0, 1.8, 3.2]
 const MAX_SP := 45
+## 스킨 유닛: 아이들 스프라이트를 이 높이(화면 px)로 그리고, 발 위치는 칸 중심 기준 아래쪽.
+const SKIN_HEIGHT_PX := 130.0
+const SKIN_FEET_Y := 40.0
+## 원본 스프라이트의 공격 방향은 오른쪽. 아군은 그대로, 적은 좌우 반전.
+const SKIN_NATIVE_FACES_RIGHT := true
+const SKIN_OVERRIDE_KEY := "__skin_all__"
+const SKIN_HURT_TIME := 0.2
+const SKIN_BASIC_MIN := 0.6
+const SKIN_BASIC_MAX := 1.2
+const SKIN_SKILL_MIN := 0.9
+const SKIN_SKILL_MAX := 2.0
+const ROW_Z := 10
+const CASTER_Z := 5
+
+static var _skin_args_ready := false
+static var _skin_override := ""
+static var _sprites_disabled := false
+static var _card_tex_cache: Dictionary = {}
 
 var data: UnitData = null
 var star := 1
@@ -53,6 +71,16 @@ var stagger_idx := 0
 var pending_skill: Dictionary = {}   # 합 승패 후 미리 굴린 코인으로 발동할 스킬
 var last_attacker: Variant = null
 var _fallback_skill: SkillData = null
+
+# 스프라이트(스킨) 연출. sprite가 null이면 기존 플레이트 드로잉을 쓴다.
+var skin_id := ""
+var sprite: AnimatedSprite2D = null
+var _rate := 1.0             # 액션 길이에 맞춘 재생 배율(배속 제외)
+var _pose := ""
+var _bob_tw: Tween = null
+var _lunge_proc := false     # 스킬 gif가 없을 때: 이동 포즈 + 절차적 돌진
+var _hurt_t := 0.0
+var _len_cache: Dictionary = {}
 
 
 ## unit_data: UnitData, gift_list: Array[String], modifiers: 전투 변조 사전.

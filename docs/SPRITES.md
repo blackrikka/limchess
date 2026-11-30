@@ -1,0 +1,154 @@
+# 스프라이트 임포트 가이드
+
+팬 제작 게임용으로 받은 스프라이트 팩을 `assets/sprites/`에 변환해 두고, 런타임에 `SpriteLibrary`가 읽어 유닛 뷰에 씁니다. 에셋이 없으면 모든 호출이 `false`/`null`/빈 값을 돌려주고, 게임은 기존 플레이스홀더 드로잉으로 동작합니다.
+
+## 라이선스 / 배포 주의
+
+- 원본 스프라이트는 공식 자산(림버스 컴퍼니)입니다. 설계 문서상 재배포가 금지되어 있으므로 **`assets/sprites/`는 `.gitignore`에 있어 커밋되지 않습니다.** 로컬에서만 쓰세요.
+- 공개 배포 전에는 반드시 팬 제작 아트로 교체하세요. 이 디렉터리를 그대로 포함한 빌드나 저장소를 공개하면 안 됩니다.
+- 원본 zip과 임포트 결과물을 저장소 밖(스크래치패드 등)에 두세요.
+
+## 새 배치 임포트 방법
+
+저장소 루트에서 실행합니다 (`-I`로 사용자 site/환경을 무시하고, Pillow만 필요합니다).
+
+```bash
+# zip 파일들이 든 폴더를 통째로 지정 (zip과 이미 풀린 persona 폴더 모두 가능, 여러 번 --src 가능)
+python3 -I tools/import_sprites.py --src <zip들이 있는 폴더>
+
+# 검수용 컨택트 시트(프레임 썸네일 표)를 함께 만들기
+python3 -I tools/import_sprites.py --src <폴더> --contact-sheets <시트 저장 폴더>
+```
+
+- 기본 출력은 `assets/sprites/`입니다 (`--out`으로 변경 가능). `--max-side`(기본 512)는 최장변 상한입니다.
+- 다시 실행하면 이번 배치에 포함된 persona의 출력 폴더만 지우고 새로 만듭니다. `skins.json`은 항상 다시 씁니다.
+- zip은 임시 폴더에 풀며, 절대 경로·`..`·심볼릭 링크 항목이 있으면 즉시 중단합니다. 압축 안의 어떤 파일도 실행하지 않습니다.
+- zip 안의 한글 파일명(cp437로 저장된 cp949 이름)은 자동으로 복원합니다.
+- 폴더 이름은 NFC로 정규화해서 매칭합니다.
+
+## 입력 폴더 규칙
+
+한 persona 폴더 = 스프라이트 파일이 들어 있는 폴더 하나. 두 가지 레이아웃을 모두 지원합니다.
+
+- 중첩형: `<persona>/스프라이트/*.png|gif`, `<persona>/스킬 애니메이션/*.gif`
+- 평면형: `<persona>/*.png|gif` (파일이 바로 아래에 있음)
+
+파일은 이름으로 찾습니다 (대소문자 무시, 하위 폴더 어디에 있어도 됨).
+
+| 상태 | 파일명 | 비고 |
+|---|---|---|
+| idle | `Idle_Animation.gif` | 애니메이션. 없으면 `Idle_Sprite.png`를 정지 1프레임으로 사용 |
+| move | `Moving_Sprite.png` | |
+| hurt | `Hurt_Sprite.png` | |
+| guard | `Guard_Sprite.png` | |
+| evade | `Evade_Sprite.png` | |
+| dead | `Dead_Sprite.png` | 현재는 LCB 팩에만 있음 |
+| skill_1..3 | `Skill_1.gif` ~ `Skill_3.gif` | 애니메이션 |
+| skill3_pose | `Skill3_Sprite.png` | 스킬 3 사용 중 정지 포즈 (1프레임) |
+| counter | `Counter.gif` | 반격 애니메이션 |
+
+- `AF_2025_*` 접두사가 붙은 중복 파일은 같은 상태의 평범한 이름 파일이 있으면 무시합니다 (예: `AF_2025_LCB_..._Idle_Animation.gif`는 `Idle_Animation.gif`가 있으면 쓰지 않음).
+- **폼(II_/III_)**: 파일 이름이 `II_`나 `III_`로 시작하면 해당 폼입니다. 접두사가 없으면 폼 I입니다. 예: `라만차랜드 신부 그레고르`는 폼 I(무접두사), `II_Idle_Animation.gif` 등이 있는 폼 II, `III_...` 폼 III로 나뉩니다.
+- 폼 II/III에 없는 상태는 폼 I의 파일로 채우고, `inherited_from_form`으로 표시합니다.
+- 어떤 상태도 없으면 `missing_states`에 기록됩니다 (`dead`, `evade` 등). 스킬 애니메이션이 없는 팩(`오트쿠튀르 르루주 B2F 타래둥지 그레고르`)도 같은 방식입니다.
+
+## persona_map.json (폴더 -> persona/유닛 매핑)
+
+`tools/persona_map.json`은 **폴더 이름**을 키로 합니다.
+
+```json
+"라만차랜드 신부 그레고르": {
+  "persona_key": "lamancha_priest_gregor",
+  "sinner": "gregor",
+  "unit_id": "gregor_priest",
+  "note": "3 forms: I (no prefix), II_ (star 2), III_ (star 3)"
+}
+```
+
+- `persona_key`: 출력 폴더 이름이 됩니다.
+- `unit_id`: 게임 유닛 ID. `null`이면 아직 연결 안 됨 (스킬/스프라이트는 임포트되지만 `skins.json`에는 안 들어감).
+- `note`: 사람이 읽는 메모 (JSON 주석 대용). 임포트는 무시합니다.
+- 맵에 없는 폴더는 ASCII 슬러그 키(영문/숫자가 없으면 폴더 이름의 해시)로 `unit_id: null`이 되어 임포트되고 경고가 출력됩니다. 이 경우 맵에 추가하세요.
+- 유닛 연결: `unit_id`를 바꾸고 다시 임포트하면 `skins.json`이 갱신됩니다. 한 유닛에 여러 폼이 있으면 같은 `unit_id`를 가진 persona 하나만 두고 폼은 폴더 안에서 처리합니다.
+
+`skins.json`은 `{ "unit_id": "persona_key" }` 형태이며, `unit_id`가 있는 항목으로만 만들어집니다.
+
+## 출력 구조
+
+```
+assets/sprites/
+  skins.json
+  <persona_key>/                 폼 I (폼이 하나뿐이면 이것만)
+    meta.json
+    idle/idle_000.png ...        애니메이션 프레임 (idle_NNN.png)
+    move/move_000.png            단일 프레임 상태도 _000 한 장
+    skill_1/skill_1_000.png ...
+    counter/..., skill3_pose/...
+  <persona_key>_ii/              폼 II (있을 때)
+  <persona_key>_iii/             폼 III (있을 때)
+```
+
+`meta.json` 주요 필드:
+
+- `persona_key`, `form`, `dir`, `forms` (`{"1": dir, "2": dir, ...}`), `sinner`, `display_name`(폴더 이름), `folder_name`, `unit_id`, `note`
+- `scale` (persona 공통 축소 배율), `max_side`, `scale_ref_height` (idle 프레임의 트림된 높이, 저장 px)
+- `anchor` (앵커 규칙 설명)
+- `missing_states`, `inherited_states` (무엇이 실제로 없거나 다른 폼에서 왔는지)
+- `states.<name>`: `frames`(상대 경로), `durations_ms`, `size` [w,h], `offset` [x,y], `source_canvas` [W,H], `source_file`, 선택적으로 `inherited_from_form`, `hit_frames`
+
+## 크기 / 축소
+
+- 최장변이 `--max-side`(512)를 넘으면 **persona 전체에 같은 배율**을 적용합니다 (한 persona 안의 상태와 폼끼리 상대 크기를 유지). 배율은 `scale`에 기록됩니다.
+- 배율은 `min(1, max_side / 원본 최대 변)`로 정합니다. 원본 캔버스가 2500px 이상인 팩(라만차랜드 신부, 밤의 송곳 카피타노)은 배율이 0.2 근처가 되어 idle이 약 110px로 줄어듭니다. 화면에 맞추는 것은 `get_scale_for_height`로 처리하세요.
+
+## 앵커(발 기준) 규칙
+
+원본 캔버스 대부분은 캐릭터 주변에 맞게 잘려 있고, 발바닥이 캔버스의 아래쪽 중앙 근처에 옵니다. 그래서 다음 규칙을 씁니다.
+
+1. 각 상태(프레임 묶음)의 기준점 = 원본 캔버스의 **(W/2, H)** (아래쪽 중앙).
+2. 한 애니메이션의 모든 프레임에 대해 알파가 있는 영역의 합집합(union bbox)을 구하고, 그 영역만 잘라 저장합니다. 그래서 같은 애니메이션 안에서는 프레임 크기와 오프셋이 항상 같아 떨림이 없습니다.
+3. `offset` = (bbox.left − W/2, bbox.top − H) × scale. 이것은 잘라낸 이미지의 왼쪽 위 모서리가 기준점에서 얼마나 떨어져 있는지 나타냅니다.
+
+런타임 사용법: 노드를 발 위치에 두고 `Sprite2D.centered = false`, `offset = SpriteLibrary.get_offset(unit_id, anim, star)`로 설정합니다. 상태가 바뀌어도 발 위치가 같게 유지됩니다.
+
+알려진 한계: Idle_Sprite.png는 Idle_Animation.gif보다 크게 그려진 파일(예: z2 팩에서 약 1.3배)이라 정지 이미지로 쓰지 않습니다. 원본 상태끼리 배율이 조금씩 다를 수 있으므로 필요하면 persona별로 `scale`을 조정하세요. 라만차랜드 신부 폼 III에서는 `skill3_pose`(정지 포즈)가 같은 persona의 idle보다 커 보입니다 (원본 캔버스 크기 차이).
+
+## 스킬 히트 프레임 휴리스틱
+
+- 스킬 GIF의 연속 프레임 차이(RGBA 평균 절대 차, 알파 포함)를 계산합니다.
+- 차이가 평균 + 0.5·표준편차를 넘고 주변보다 큰 지점(지역 최대)을 후보로 삼습니다.
+- 서로 최소 2프레임 떨어진 상위 2개를 골라 `hit_frames`(프레임 인덱스, 오름차순)로 저장합니다.
+- 런타임 `SpriteLibrary.skill_hit_times(unit_id, skill_idx, star)`는 `index / (프레임 수 - 1)`을 반환합니다 (0 = 첫 프레임, 1 = 마지막 프레임).
+- 이는 근사치입니다. 효과가 한꺼번에 나타나는 장면이나 이펙트 위주 스킬에서는 타격 시점과 어긋날 수 있으니, 필요하면 수동으로 `hit_frames`를 고치세요.
+
+## 런타임 API (`scripts/art/sprite_library.gd`, `class_name SpriteLibrary`)
+
+모든 메서드는 static이며 autoload가 없습니다. `star`(1~3)는 폼을 고르며, 기본값은 1입니다. 해당 폼이 없으면 `star` 이하의 가장 높은 폼, 그것도 없으면 가장 낮은 폼을 씁니다.
+
+- `has_skin(unit_id, star=1) -> bool`
+- `get_frames(unit_id, star=1) -> SpriteFrames` (캐시됨, 이미지는 `Image.load_from_file` + `ImageTexture`, 없으면 `null`)
+- `get_unit_meta(unit_id, star=1) -> Dictionary` (`get_meta`는 Godot `Object.get_meta`와 충돌하므로 사용 불가)
+- `get_offset(unit_id, anim, star=1) -> Vector2`
+- `get_scale_for_height(unit_id, target_px, star=1) -> float` (idle이 `target_px`가 되는 배율)
+- `skill_hit_times(unit_id, skill_idx, star=1) -> Array[float]`
+- `has_real_state(unit_id, anim, star=1) -> bool` (폴백이 아닌 실제 상태인지)
+- `get_missing_states(unit_id, star=1) -> Array`
+- `resolve_state(states, anim) -> String`: 폴백 체인을 따라 실제 상태 이름을 찾습니다.
+
+애니메이션 이름: `idle`, `move`, `hurt`, `guard`, `evade`, `dead`, `skill_1`, `skill_2`, `skill_3`, `skill3_pose`, `counter`.
+- 루프: `idle`, `move`. 나머지는 1회 재생.
+- 폴백: `move`/`hurt`/`guard` -> idle, `evade` -> guard -> idle, `dead` -> hurt -> idle, `skill_1..3`/`skill3_pose` -> idle, `counter` -> skill_1 -> idle. 스킬이 없을 때 절차적 돌진 등은 `has_real_state`로 판단하세요.
+- 프레임 시간은 `durations_ms`를 쓰며, 애니메이션 속도 1000fps에 프레임 배율로 넣어 재생 시간이 ms와 같게 맞춰져 있습니다.
+
+## 검증
+
+개발용 체크 씬(헤드리스):
+
+```bash
+godot --headless --path . --import
+godot --headless --path . res://scripts/dev/sprite_library_check.tscn
+```
+
+`liu_gregor` 애니메이션 목록과 `gregor_priest`의 star 1~3 폼 정보를 출력하고 종료합니다.
+
+참고: 프로젝트에 다른 autoload 오류가 있으면 씬이 멈출 수 있습니다. 그때는 `sprite_library.gd`와 체크 스크립트만 복사한 최소 프로젝트에서 실행해 보세요.

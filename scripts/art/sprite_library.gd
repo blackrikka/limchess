@@ -232,7 +232,10 @@ static func _load_texture(path: String) -> Texture2D:
 		return _texture_cache[path]
 	if not FileAccess.file_exists(path):
 		return null
-	var img := Image.load_from_file(path)
+	# Image.load_from_file warns for res:// paths (they only work for imported resources),
+	# so read the file through its absolute location instead.
+	var fs_path := ProjectSettings.globalize_path(path) if path.begins_with("res://") else path
+	var img := Image.load_from_file(fs_path)
 	if img == null or img.is_empty():
 		push_warning("SpriteLibrary: cannot decode %s" % path)
 		return null
