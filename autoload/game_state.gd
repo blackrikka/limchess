@@ -16,6 +16,10 @@ const BASE_INCOME := 5
 const MAX_INTEREST := 5
 ## 버스 레벨 n의 누적 XP 임계값은 인덱스 n-1. 레벨 n→n+1 필요 XP = [n] - [n-1].
 const XP_THRESHOLDS := [0, 0, 2, 6, 10, 20, 36, 56, 80]
+## LCB 시너지 단계(인덱스 1/2/3 = T1/T2/T3)별 추가 무료 리롤. 단계 누적 값(T3는 T2 위에 +1 추가 → 2).
+const LCB_REROLL_BY_TIER := [0, 0, 1, 2]
+## 히든 시너지(kind 3) 카운트: 고유 sinner_id 수. 적 전용(sinner_id < 0)은 제외.
+const SYNERGY_KIND_HIDDEN := 3
 const ZONE_BOARD := "board"
 const ZONE_BENCH := "bench"
 ## 판매 환급 배수: star 1=1배, 2=3배, 3=9배 (cost 곱).
@@ -362,6 +366,7 @@ func move_unit(from_zone: String, from_idx: int, to_zone: String, to_idx: int) -
 
 ## 보드 위 활성 시너지. {synergy_id: {"count": int, "tier": int}}.
 ## count = 보드 위 서로 다른 unit_id 중 해당 시너지에 속하는 수.
+## 히든(kind 3, 단테의 시계 공명)은 count = 보드 위 고유 sinner_id 수(같은 수감자 여러 명은 1).
 ## tier = 도달한 가장 높은 임계값(미달성 0). 예: 화상 4명이면 tier 4.
 ## 모든 시너지를 포함하며(비활성은 0/0), LCB/키워드/테마 규칙은 SynergyData에 따른다.
 func compute_synergies() -> Dictionary:
@@ -380,10 +385,7 @@ func compute_synergies() -> Dictionary:
 
 	var result: Dictionary = {}
 	for syn in DataRegistry.all_synergies():
-		var count := 0
-		for d in datas:
-			if _unit_matches_synergy(d, syn):
-				count += 1
+		var count := _synergy_count(syn, datas)
 		var tier := 0
 		for t in syn.thresholds:
 			if count >= t:
@@ -398,11 +400,14 @@ func end_round_income() -> Dictionary:
 	var base := BASE_INCOME
 	var interest := mini(floori(float(gold) / 10.0), MAX_INTEREST)
 	var streak := _streak_bonus()
-	var syn_bonus := _synergy_income_bonus(compute_synergies())
+	var syn: Dictionary = compute_synergies()
+	var syn_bonus := _synergy_income_bonus(syn)
+	var lcb_reroll := _lcb_reroll_bonus(syn)
 	var total := base + interest + streak + syn_bonus
 	add_gold(total)
-	free_rerolls += 1
-	return {"base": base, "interest": interest, "streak": streak, "synergy": syn_bonus, "total": total}
+	free_rerolls += 1 + lcb_reroll
+	return {"base": base, "interest": interest, "streak": streak, "synergy": syn_bonus,
+		"lcb_reroll": lcb_reroll, "total": total}
 
 
 ## 전투 노드 결과 기록. 승: 연승+1, 연패 0 / 패: 연승 0, 연패+1. (비전투 노드는 호출하지 않는다.)
@@ -625,6 +630,21 @@ func _sell_refund(inst: Dictionary) -> int:
 	return cost * int(SELL_MULT[star - 1])
 
 
+## 시너지 한 개의 보드 카운트. 히든(kind 3)은 고유 sinner_id 수, 그 외는 유닛 매칭 수.
+func _synergy_count(syn: SynergyData, datas: Array[UnitData]) -> int:
+	if syn.kind == SYNERGY_KIND_HIDDEN:
+		var sinners: Dictionary = {}
+		for d in datas:
+			if d.sinner_id >= 0:
+				sinners[d.sinner_id] = true
+		return sinners.size()
+	var count := 0
+	for d in datas:
+		if _unit_matches_synergy(d, syn):
+			count += 1
+	return count
+
+
 func _unit_matches_synergy(d: UnitData, syn: SynergyData) -> bool:
 	match syn.kind:
 		0:
@@ -647,13 +667,31 @@ func _streak_bonus() -> int:
 	return 0
 
 
+## LCB 단계별 라운드 종료 엔케팔린 보너스: T1 +1, T2 +2, T3 +4.
 func _synergy_income_bonus(syn: Dictionary) -> int:
-	var lcb: Dictionary = syn.get("LCB", {})
-	var tier := int(lcb.get("tier", 0))
+	var tier := _lcb_tier(syn)
 	if tier >= 6:
-		return 3
+		return 4
 	if tier >= 4:
 		return 2
 	if tier >= 2:
 		return 1
 	return 0
+
+
+## LCB 단계별 추가 무료 리롤(기본 +1과 별도).
+func _lcb_reroll_bonus(syn: Dictionary) -> int:
+	var tier := _lcb_tier(syn)
+	var idx := 0
+	if tier >= 6:
+		idx = 3
+	elif tier >= 4:
+		idx = 2
+	elif tier >= 2:
+		idx = 1
+	return int(LCB_REROLL_BY_TIER[idx])
+
+
+func _lcb_tier(syn: Dictionary) -> int:
+	var lcb: Dictionary = syn.get("LCB", {})
+	return int(lcb.get("tier", 0))
