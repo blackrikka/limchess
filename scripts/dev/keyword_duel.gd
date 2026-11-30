@@ -37,6 +37,8 @@ var _rows: Array = []
 var _interleave := false
 ## 진단용: --only=S0,S3 처럼 지정한 시나리오만 실행(결정성 검사는 항상 실행).
 var _only: Array = []
+## 진단용: --ablate 이면 S3 충전4 팀의 시너지를 항목별로 나눠 잰다(키워드 충전 T2만 / W사 테마 T2만 / 자연 단계).
+var _ablate := false
 
 
 ## 한 번의 결투에서 상태 불변식과 이벤트를 수집하는 기록기.
@@ -143,6 +145,8 @@ func _run() -> void:
 			_interleave = true
 		elif a.begins_with("--only="):
 			_only = Array(a.substr(7).split(","))
+		elif a == "--ablate":
+			_ablate = true
 	print("== keyword duel start (seeds per scenario %d, step 1/30s, max %d ticks)" % [_seeds, MAX_TICKS])
 	_check_determinism()
 	if _want("S0"):
@@ -161,6 +165,8 @@ func _run() -> void:
 		_s6_dense_burn()
 	if _want("S7"):
 		_s7_boss()
+	if _ablate:
+		_s3_ablation()
 	_print_table()
 	print("== result: %d passed, %d failed" % [_passes, _fails])
 	get_tree().quit(1 if _fails > 0 else 0)
@@ -479,6 +485,24 @@ func _s7_boss() -> void:
 	print("  info  S7 boss win %.1f%%, timeouts %d/%d, mean t %.1fs" % [
 		_rate(agg), int(agg["timeouts"]), int(agg["n"]), _mean_t(agg)])
 	_add_row("S7", "화상4 ★2 vs boss (켬)", _seeds, agg, {})
+
+
+# ---------------------------------------------------------------- S3 분해 (진단)
+
+## 충전4 팀(REF_W)의 자연 시너지를 충전 키워드 T2 / W사 테마 T2로 나눠 REF_B(끔)와 비교한다.
+func _s3_ablation() -> void:
+	print("[S3 분해 (진단): REF_W 시너지 항목별 승률 vs REF_B(끔)]")
+	var parts := [
+		["충전 키워드 T2만", {"synergy_force": {0: {"kw": {Enums.Keyword.CHARGE: 2}}, 1: "none"}}],
+		["W사 테마 T2만", {"synergy_force": {0: {"theme": {Enums.ThemeTag.WSHIP: 2}}, 1: "none"}}],
+		["자연 단계 (충전4+W사3)", mods_on()],
+	]
+	for part in parts:
+		var label: String = part[0]
+		var agg := sweep(REF_W, REF_B, part[1], _seeds)
+		_add_row("S3a", "S3 분해: " + label, _seeds, agg, {})
+	var off := sweep(REF_W, REF_B, mods_off(), _seeds)
+	_add_row("S3a", "S3 분해: 끔 (기준)", _seeds, off, {})
 
 
 # ---------------------------------------------------------------- 표
