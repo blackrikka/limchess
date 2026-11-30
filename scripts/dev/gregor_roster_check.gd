@@ -193,32 +193,6 @@ func _test_synergies() -> void:
 
 # ---------------------------------------------------------------- 5) 키워드 효과 (단위)
 
-class _GaugeHost extends RefCounted:
-	## 진동 게이지·기절 호스트 최소 구현 (실제 Unit에는 아직 없음, WP-B 전). test_status.gd FakeHost와 동일 프로토콜.
-	var alive := true
-	var team := 1
-	var star := 1
-	var hp := 100.0
-	var sp := 0
-	var mana := 10.0
-	var gauge := 0.0
-	var stun_calls := 0
-
-	func take_damage(amount: float, _source, _info: Dictionary = {}) -> void:
-		hp -= amount
-
-	func stun(_dur: float, _src = null) -> bool:
-		stun_calls += 1
-		return true
-
-	func add_tremor_gauge(frac: float) -> void:
-		gauge += frac
-		if gauge >= 1.0:
-			gauge = 0.0
-			stun(1.2)
-
-
-
 func _find(board: BattleBoard, uid: String, team: int) -> Unit:
 	for u in board.units:
 		if is_instance_valid(u) and u.alive and u.team == team and u.data.unit_id == uid:
@@ -230,7 +204,7 @@ func _test_keyword_effects() -> void:
 	print("[keyword effects]")
 	var board := BattleBoard.new()
 	get_tree().root.add_child(board)
-	# 파열 팀 보너스: 아군(team 0) 파열 유닛 2종 -> 파열 2 => +3
+	# 파열/진동/침잠 키워드 단계(보드 카운트 기준): 아군(team 0) 파열 유닛 2종 -> 파열 T1, 진동 2종 -> 진동 T1, 침잠 1종 -> 없음
 	board.start(
 		[{"unit_id": "lcb_gregor", "star": 1, "gifts": [], "cell": Vector2i(0, 0)},
 		 {"unit_id": "monster_dawn_office_head_gregor", "star": 1, "gifts": [], "cell": Vector2i(1, 0)},
@@ -239,13 +213,21 @@ func _test_keyword_effects() -> void:
 		 {"unit_id": "edgar_heir_gregor", "star": 1, "gifts": [], "cell": Vector2i(0, 1)}],
 		[{"unit_id": "monster_thug", "star": 1, "gifts": [], "cell": Vector2i(5, 0)}],
 		{})
-	check(SynergyEffects.kw_bonus_for(0, "rupture") == 3, "2 rupture units on a team -> rupture bonus 3 (got %d)" % SynergyEffects.kw_bonus_for(0, "rupture"))
-	check(SynergyEffects.kw_bonus_for(0, "tremor") == 1, "2 tremor units -> tremor bonus 1 (got %d)" % SynergyEffects.kw_bonus_for(0, "tremor"))
-	check(SynergyEffects.kw_bonus_for(0, "sink") == 0, "1 sinking unit -> no sink bonus")
+	var team0: Array = []
+	for u in board.units:
+		if is_instance_valid(u) and u.alive and u.team == 0:
+			team0.append(u)
+	var ctx0 := SynergyEffects.build_team(team0, 0)
+	check(ctx0.kw(Enums.Keyword.RUPTURE) == 1, "2 rupture units on a team -> rupture tier 1 (got %d)" % ctx0.kw(Enums.Keyword.RUPTURE))
+	check(ctx0.kw(Enums.Keyword.TREMOR) == 1, "2 tremor units -> tremor tier 1 (got %d)" % ctx0.kw(Enums.Keyword.TREMOR))
+	check(ctx0.kw(Enums.Keyword.SINKING) == 0, "1 sinking unit -> sinking tier 0 (got %d)" % ctx0.kw(Enums.Keyword.SINKING))
+
 	var thug := _find(board, "monster_thug", 1)
 	check(thug != null, "enemy thug spawned")
 	if thug != null:
 		var st: StatusComponent = thug.status
+		# 단계 영향을 제거하고 기본 규칙만 검사한다(중립 팀 컨텍스트).
+		st.foe_ctx = TeamSynergy.neutral(0)
 		var attacker = null  # 코인 출처 키 0
 		# 파열(§2.4): 부여만으로는 폭발 없음. 코인을 맞을 때마다 p×0.5 피해, c는 행동(seq)당 1 소모.
 		thug.sp = 0
@@ -261,7 +243,7 @@ func _test_keyword_effects() -> void:
 		check(not st.has(Enums.Keyword.RUPTURE) and is_equal_approx(thug.hp, hp0 - 4.5),
 			"new action seq consumes c: 1 -> 0 removes rupture (hp %.1f)" % thug.hp)
 
-		# 진동 폭발(§2.3): HP 피해 p×1.5, c −1, p 유지. 실제 Unit은 아직 게이지/기절 호스트 메서드가 없어 HP만 검사.
+		# 진동 폭발(§2.3): HP 피해 p×1.5, c −1, p 유지.
 		st.clear_all()
 		hp0 = thug.hp
 		st.apply(Enums.Keyword.TREMOR, 10, 3)
@@ -270,16 +252,18 @@ func _test_keyword_effects() -> void:
 		check(st.get_count(Enums.Keyword.TREMOR) == 2, "TREMOR burst consumes c -1 (3 -> 2)")
 		check(st.get_potency(Enums.Keyword.TREMOR) == 10, "TREMOR potency kept after burst (p 10)")
 
-		# 진동 게이지(§2.3): 폭발당 p×0.03 = 0.30 → 4번째 폭발에서 1.0 도달 → stun 1회. 기절 훅은 가짜 호스트로 검증.
-		var gh := _GaugeHost.new()
-		var gst := StatusComponent.new(gh)
-		gst.apply(Enums.Keyword.TREMOR, 10, 5)
+		# 진동 게이지(§2.3): 폭발당 p×0.03 = 0.30 → 4번째 폭발에서 1.0 도달 → stun(1.2) 후 게이지 0.
+		st.clear_all()
+		thug.tremor_gauge = 0.0
+		thug.stun_immune_t = 0.0
+		st.apply(Enums.Keyword.TREMOR, 10, 5)
 		for i in range(3):
-			gst.tremor_burst(null)
-		check(gh.stun_calls == 0 and is_equal_approx(gh.gauge, 0.9),
-			"TREMOR gauge 0.90 after 3 bursts, no stun yet (stun %d, gauge %.2f)" % [gh.stun_calls, gh.gauge])
-		gst.tremor_burst(null)
-		check(gh.stun_calls == 1, "TREMOR gauge reaches 1.0 on 4th burst -> stun once (got %d)" % gh.stun_calls)
+			st.tremor_burst(null)
+		check(absf(thug.tremor_gauge - 0.9) < 0.001 and thug.state != &"stagger",
+			"TREMOR gauge 0.90 after 3 bursts, no stun yet (gauge %.2f, state %s)" % [thug.tremor_gauge, str(thug.state)])
+		st.tremor_burst(null)
+		check(thug.state == &"stagger" and absf(thug.tremor_gauge) < 0.001,
+			"TREMOR gauge reaches 1.0 on 4th burst -> stun (state %s, gauge %.2f)" % [str(thug.state), thug.tremor_gauge])
 
 		# 침잠(§2.5): SP > -45 → SP −ceil(p/2), 마나 −2, c −1 (행동당 1회).
 		st.clear_all()
@@ -290,16 +274,16 @@ func _test_keyword_effects() -> void:
 		check(thug.sp == -2, "SINKING above threshold: SP -ceil(4/2) = -2 (sp %d)" % thug.sp)
 		check(is_equal_approx(thug.mana, 8.0), "SINKING reduces mana by 2 (mana %.1f)" % thug.mana)
 		check(st.get_count(Enums.Keyword.SINKING) == 2, "SINKING c -1 per action (3 -> 2)")
-		# 우울(§2.5): SP ≤ -45 → SP 대신 p×1.0 피해. (실제 Unit.take_damage의 SP −2 부작용은 WP-B 전까지 검사하지 않음)
+		# 우울(§2.5): SP ≤ -45 → SP 변화 없이 p×1.0 피해(상태 피해는 SP를 깎지 않음).
 		st.clear_all()
 		thug.sp = -45
 		var hp2: float = thug.hp
 		st.apply(Enums.Keyword.SINKING, 4, 3)
 		st.on_coin_received(attacker, 1)
 		check(is_equal_approx(thug.hp, hp2 - 4.0), "SINKING at SP <= -45 deals depression damage p4 x1.0 = 4.0 (hp %.1f -> %.1f)" % [hp2, thug.hp])
+		check(thug.sp == -45, "depression leaves SP unchanged (sp %d)" % thug.sp)
 		st.clear_all()
 	board.queue_free()
-	SynergyEffects.kw_bonus = [{}, {}]
 
 
 # ---------------------------------------------------------------- 6) 소규모 전투
