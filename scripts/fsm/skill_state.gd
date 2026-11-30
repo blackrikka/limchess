@@ -1,0 +1,106 @@
+class_name SkillState
+extends State
+## 스킬 시전. 마나가 가득 차면 발동(마나 0으로 소모).
+## 첫 프레임에 skill_cast_requested를 보내 합(Clash) 여부를 확인한다.
+## 합에서 이긴 경우 pending_skill(미리 굴린 코인)로 진입하므로 요청을 다시 보내지 않는다.
+
+const DURATION := 0.9
+const CHARGE_MULT := 1.4
+
+var _elapsed := 0.0
+var _skill: SkillData = null
+var _target = null
+var _heads: Array = []
+var _power := 1.0
+var _pre := false
+var _requested := false
+var _next := 0
+var _hits: Array = []
+
+
+func _init(u: Unit, sm: StateMachine) -> void:
+	super(u, sm)
+
+
+func enter() -> void:
+	_elapsed = 0.0
+	_next = 0
+	_hits = []
+	var pend: Dictionary = unit.pending_skill
+	unit.pending_skill = {}
+	unit.mana = 0.0
+	_power = unit.skill_power_mult
+	if not pend.is_empty():
+		_pre = true
+		_requested = true
+		_skill = pend.get("skill", null)
+		_target = pend.get("target", null)
+		_heads = pend.get("heads", [])
+		_power *= float(pend.get("power", 1.0))
+	else:
+		_pre = false
+		_requested = false
+		_skill = unit.pick_skill()
+		_target = unit.target
+		if unit.status.consume_charge():
+			_power *= CHARGE_MULT
+	if _skill != null:
+		_hits = _compute_hits()
+
+
+func update(delta: float) -> void:
+	if _skill == null:
+		machine.change(&"idle")
+		return
+	if not _requested:
+		_requested = true
+		unit.on_action()
+		if machine.current != self or not unit.alive:
+			return
+		EventBus.skill_cast_requested.emit(unit, _target)
+		if machine.current != self:
+			return
+	_elapsed += delta
+	unit.lunge = sin(clampf(_elapsed / DURATION, 0.0, 1.0) * PI) * 8.0
+	while _next < _hits.size() and _elapsed >= float(_hits[_next]):
+		var tgt = _resolve_target()
+		if tgt == null:
+			break
+		var heads: bool
+		if _pre and _next < _heads.size():
+			heads = bool(_heads[_next])
+		else:
+			heads = unit.roll_one()
+		unit.strike(tgt, _skill, heads, _power, false)
+		_next += 1
+		if machine.current != self:
+			return
+	if _elapsed >= DURATION:
+		machine.change(&"idle")
+
+
+func exit() -> void:
+	unit.lunge = 0.0
+
+
+func _resolve_target():
+	if is_instance_valid(_target) and _target.alive:
+		return _target
+	var near = unit.board.find_nearest_enemy(unit)
+	if near != null and BoardGrid.chebyshev(unit.cell, near.cell) <= unit.attack_range + 1:
+		return near
+	return null
+
+
+func _compute_hits() -> Array:
+	var n := maxi(1, _skill.coin_count)
+	var out: Array = []
+	for i in n:
+		var t := (float(i) + 0.5) / float(n)
+		# hit_frames는 0..1 정규화 시점으로 해석한다(범위를 벗어나면 균등 배치).
+		if _skill.hit_frames.size() >= n:
+			var v := float(_skill.hit_frames[i])
+			if v > 0.0 and v <= 1.0:
+				t = v
+		out.append(t * DURATION)
+	return out
