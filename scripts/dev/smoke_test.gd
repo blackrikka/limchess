@@ -31,6 +31,8 @@ func _run() -> void:
 	_test_synergy()
 	_test_enemy_builder()
 	_test_events_and_gifts()
+	_test_gifts()
+	await _test_gift_ui()
 	_test_map_walk()
 	await _test_battle([], [], 0)
 	await _test_battle_setup()
@@ -170,6 +172,154 @@ func _test_events_and_gifts() -> void:
 	_gs().owned_gifts[0] = gid + "+"
 	check(_dr().get_gift(_gs().owned_gifts[0]) != null, "enhanced gift id ('+') resolves via get_gift")
 	check(_dr().get_gift("gift_missing+") == null, "unknown gift with '+' returns null without crashing")
+
+
+# ---------------------------------------------------------------- 기프트 (장착 / 합성 / 판매 / 스탯 / 강화)
+
+func _test_gifts() -> void:
+	print("[gifts: equip / merge / sell]")
+	_gs().new_run()
+	_gs().add_unit_to_bench("liu_gregor", 1)
+	_gs().owned_gifts.assign(["gift_hp_plate", "gift_atk_blade", "gift_crit_lens", "gift_speed_boots"])
+	check(_gs().equip_gift("gift_hp_plate", "bench", 0), "equip gift 1 onto bench unit")
+	check(_gs().equip_gift("gift_atk_blade", "bench", 0), "equip gift 2 onto bench unit")
+	check(_gs().equip_gift("gift_crit_lens", "bench", 0), "equip gift 3 onto bench unit (max 3)")
+	check(not _gs().equip_gift("gift_speed_boots", "bench", 0), "4th gift rejected (max 3 per unit)")
+	check(_gs().owned_gifts == ["gift_speed_boots"], "rejected gift stays in owned_gifts")
+	check(not _gs().equip_gift("gift_missing", "bench", 0), "equip of a gift not owned fails")
+	check(not _gs().equip_gift("gift_speed_boots", "bench", 5), "equip onto an empty slot fails")
+	check(_gs().unequip_gift("bench", 0, 0), "unequip succeeds")
+	check(_gs().owned_gifts.size() == 2 and _gs().owned_gifts.has("gift_hp_plate"), "unequipped gift returns to owned_gifts")
+	check((_gs().bench[0]["gifts"] as Array).size() == 2, "unit keeps the other 2 gifts after unequip")
+	check(not _gs().unequip_gift("bench", 0, 7), "unequip with out-of-range slot fails")
+	check(_gs().move_gift("bench", 0, 0, "board", 0) == false, "move_gift to empty board slot fails")
+	_gs().move_unit("bench", 0, "board", 0)
+	_gs().bench[1] = {"unit_id": "liu_ishmael", "star": 1, "gifts": []}
+	check(_gs().move_gift("board", 0, 0, "bench", 1), "move_gift moves one gift to another unit")
+	check((_gs().bench[1]["gifts"] as Array).size() == 1 and (_gs().board[0]["gifts"] as Array).size() == 1,
+		"move_gift transfers exactly one gift")
+
+	# 합성: 기프트 유지, 최대 3개, 넘치면 보관함
+	_gs().new_run()
+	_gs().bench[0] = {"unit_id": "liu_gregor", "star": 1, "gifts": ["gift_hp_plate", "gift_atk_blade"]}
+	_gs().bench[1] = {"unit_id": "liu_gregor", "star": 1, "gifts": ["gift_hp_plate"]}
+	_gs().bench[2] = {"unit_id": "liu_gregor", "star": 1, "gifts": ["gift_crit_lens", "gift_speed_boots"]}
+	_gs().owned_gifts.clear()
+	_gs().try_merge()
+	var merged: Dictionary = _gs().bench[0] if _gs().bench[0] != null else {}
+	check(merged.get("star", 0) == 2, "3 liu_gregor merged into a star-2 unit")
+	check(_gs().bench[1] == null and _gs().bench[2] == null, "merged source slots are emptied")
+	check((merged.get("gifts", []) as Array) == ["gift_hp_plate", "gift_atk_blade", "gift_hp_plate"],
+		"merge keeps the target's gifts first and up to 3 total (duplicates kept)")
+	check(_gs().owned_gifts == ["gift_crit_lens", "gift_speed_boots"], "merge overflow gifts return to owned_gifts")
+
+	# 판매: 장착 기프트는 보관함으로 돌아간다
+	_gs().new_run()
+	_gs().bench[0] = {"unit_id": "liu_gregor", "star": 1, "gifts": ["gift_hp_plate", "gift_mana_seed"]}
+	var refund: int = _gs().sell_unit(false, 0)
+	check(refund > 0 and _gs().bench[0] == null, "sell removes the unit and refunds gold")
+	check(_gs().owned_gifts == ["gift_hp_plate", "gift_mana_seed"], "sold unit's gifts return to owned_gifts")
+
+	# 기프트 효과는 적에게 붙지 않는다 (적 구성은 gifts 비어 있음)
+	var enemies: Array = EnemyBuilder.build(3, 5, Enums.NodeType.ELITE)
+	var enemy_gift_free := true
+	for e in enemies:
+		if not (e["gifts"] as Array).is_empty():
+			enemy_gift_free = false
+	check(enemy_gift_free, "enemy setup never carries gifts")
+
+
+func _test_gift_ui() -> void:
+	print("[gifts: unit stats / rest enhancement / prep UI]")
+	_gs().new_run()
+	var d: UnitData = _dr().get_unit("liu_gregor")
+	var base := Unit.new()
+	base.setup(d, 1, 0, [], {})
+	var geared := Unit.new()
+	geared.setup(d, 1, 0, ["gift_hp_plate", "gift_atk_blade"], {})
+	check(is_equal_approx(geared.max_hp / base.max_hp, 1.1), "gift hp_plate (+10%) raises unit max hp by 10%")
+	check(is_equal_approx(geared.current_atk() / base.current_atk(), 1.1), "gift atk_blade (+10%) raises unit attack by 10%")
+	check(is_equal_approx(geared.hp, geared.max_hp), "unit starts at full hp with gifts")
+	var plus := Unit.new()
+	plus.setup(d, 1, 0, ["gift_hp_plate+"], {})
+	check(is_equal_approx(plus.max_hp / base.max_hp, 1.15), "'+' rank scales hp_plate x1.5 (10% -> 15%)")
+	var pp := Unit.new()
+	pp.setup(d, 1, 0, ["gift_hp_plate++"], {})
+	check(is_equal_approx(pp.max_hp / base.max_hp, 1.2), "'++' rank scales hp_plate x2.0 (10% -> 20%)")
+	var seed_u := Unit.new()
+	seed_u.setup(d, 1, 0, ["gift_mana_seed"], {})
+	check(is_equal_approx(seed_u.mana, 20.0), "gift mana_seed gives 20 starting mana")
+	var wing := Unit.new()
+	wing.setup(d, 1, 0, ["gift_ember_wing"], {})
+	check(wing.burn_bonus == 1, "gift ember_wing adds +1 burn potency on application")
+	var wing2 := Unit.new()
+	wing2.setup(d, 1, 0, ["gift_ember_wing++"], {})
+	check(wing2.burn_bonus == 2, "'++' ember_wing scales burn bonus to 2")
+	var spd := Unit.new()
+	spd.setup(d, 1, 0, ["gift_speed_boots"], {})
+	check(is_equal_approx(spd.atk_speed_mult, 1.08), "gift speed_boots (+8%) raises attack speed")
+	var crit := Unit.new()
+	crit.setup(d, 1, 0, ["gift_crit_lens"], {})
+	check(is_equal_approx(crit.crit_pct, 8.0), "gift crit_lens adds 8% crit chance")
+	var eff: Dictionary = _gs().gift_effective_mods(["gift_hp_plate", "gift_hp_plate+"])
+	check(is_equal_approx(float(eff.get("hp_pct", 0.0)), 25.0), "gift_effective_mods sums values (10 + 15)")
+	for u in [base, geared, plus, pp, seed_u, wing, wing2, spd, crit]:
+		u.free()
+
+	# 정비소 강화: 보관함 기프트 '+' -> '++' -> 최대, 장착 기프트도 대상
+	_gs().new_run()
+	_gs().owned_gifts.assign(["gift_hp_plate"])
+	var rm := RestModal.new()
+	get_tree().root.add_child(rm)
+	rm.open()
+	var cands: Array[Dictionary] = _gs().enhance_candidates()
+	check(cands.size() == 1, "rest enhance lists owned gifts as candidates")
+	rm._on_enhance_pick(cands[0])
+	check(_gs().owned_gifts[0] == "gift_hp_plate+", "rest enhance adds '+' to the chosen owned gift")
+	rm._on_enhance_pick(_gs().enhance_candidates()[0])
+	check(_gs().owned_gifts[0] == "gift_hp_plate++", "second enhance reaches '++'")
+	check(not _gs().enhance_gift_ref({"where": "owned", "index": 0}), "'++' gift cannot be enhanced further")
+	_gs().bench[0] = {"unit_id": "liu_gregor", "star": 1, "gifts": ["gift_atk_blade"]}
+	check(_gs().enhance_gift_ref({"where": "unit", "index": 0, "zone": "bench", "slot": 0}),
+		"rest enhance can target an equipped gift")
+	check((_gs().bench[0]["gifts"] as Array)[0] == "gift_atk_blade+", "equipped gift gains '+' after enhance")
+	rm.queue_free()
+
+	# 준비 화면: 기프트 패널 / 드롭 장착 / 클릭 해제 / 토글
+	_gs().new_run()
+	_gs().add_unit_to_bench("liu_gregor", 1)
+	_gs().owned_gifts.assign(["gift_hp_plate", "gift_atk_blade"])
+	var prep := PrepScreen.new()
+	get_tree().root.add_child(prep)
+	prep.open(Enums.NodeType.BATTLE, [])
+	await get_tree().process_frame
+	var panel: GiftPanel = prep.get("_gift_panel")
+	check(panel != null and panel.get_child_count() > 0, "prep screen builds the gift panel")
+	prep.handle_gift_drop({"kind": "gift", "gift_id": "gift_hp_plate"}, "bench", 0)
+	check((_gs().bench[0]["gifts"] as Array).size() == 1 and _gs().owned_gifts.size() == 1,
+		"dropping a gift card on a unit equips it")
+	prep.handle_gift_drop({"kind": "gift", "gift_id": "gift_atk_blade"}, "board", 0)
+	check(_gs().owned_gifts.size() == 1, "dropping on an empty board slot does not equip")
+	prep.handle_unequip("bench", 0, 0)
+	check((_gs().bench[0]["gifts"] as Array).is_empty() and _gs().owned_gifts.size() == 2,
+		"clicking an equipped diamond returns the gift to owned_gifts")
+	prep.handle_gift_drop({"kind": "gift", "gift_id": "gift_hp_plate"}, "bench", 0)
+	prep.handle_gift_drop({"kind": "gift", "gift_id": "gift_atk_blade"}, "bench", 0)
+	prep.handle_gift_drop({"kind": "gift", "gift_id": "gift_crit_lens"}, "bench", 0)
+	check((_gs().bench[0]["gifts"] as Array).size() == 2 and _gs().owned_gifts.is_empty(),
+		"drop equips up to 3 (2 here); a gift not in inventory is rejected")
+	prep.handle_gift_return({"kind": "gift_equipped", "zone": "bench", "index": 0, "slot": 0})
+	check(_gs().owned_gifts.size() == 1, "dragging an equipped gift onto the panel returns it to inventory")
+	_gs().owned_gifts.assign(["gift_hp_plate++", "gift_bleed_fang+"])
+	panel.refresh()
+	check(panel.get_child_count() >= 1 and (panel._list as VBoxContainer).get_child_count() == 2,
+		"gift panel lists enhanced gifts ('+' / '++') without errors")
+	prep._on_gift_toggle()
+	check(panel.visible and not (prep.get("_enemy_side") as Control).visible, "gift toggle shows the gift panel and hides enemy preview")
+	prep._on_gift_toggle()
+	check(not panel.visible and (prep.get("_enemy_side") as Control).visible, "gift toggle switches back to enemy preview")
+	prep.queue_free()
+	await get_tree().process_frame
 
 
 # ---------------------------------------------------------------- 맵

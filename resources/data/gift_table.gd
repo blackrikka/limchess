@@ -4,10 +4,11 @@ extends RefCounted
 
 static func build_all() -> Array[GiftData]:
 	var out: Array[GiftData] = []
-	out.append(_make("gift_ember_wing", "화상의 날개", 1, "화상 피해 +10%", {"burn_bonus": 10}))
-	out.append(_make("gift_ember_heart", "불씨 심장", 2, "화상 피해 +20%, 체력 +5%", {"burn_bonus": 20, "hp_pct": 5}))
-	out.append(_make("gift_bleed_fang", "출혈 송곳니", 1, "출혈 피해 +10%", {"bleed_bonus": 10}))
-	out.append(_make("gift_bleed_mark", "피의 표식", 2, "출혈 피해 +20%", {"bleed_bonus": 20}))
+	# burn_bonus / bleed_bonus: 이 유닛이 부여하는 화상·출혈 위력(potency)에 더해지는 값.
+	out.append(_make("gift_ember_wing", "화상의 날개", 1, "화상 부여량 +1", {"burn_bonus": 1}))
+	out.append(_make("gift_ember_heart", "불씨 심장", 2, "화상 부여량 +2, 체력 +5%", {"burn_bonus": 2, "hp_pct": 5}))
+	out.append(_make("gift_bleed_fang", "출혈 송곳니", 1, "출혈 부여량 +1", {"bleed_bonus": 1}))
+	out.append(_make("gift_bleed_mark", "피의 표식", 2, "출혈 부여량 +2", {"bleed_bonus": 2}))
 	out.append(_make("gift_hp_plate", "강철 흉갑", 1, "체력 +10%", {"hp_pct": 10}))
 	out.append(_make("gift_atk_blade", "날 선 검", 1, "공격력 +10%", {"atk_pct": 10}))
 	out.append(_make("gift_crit_lens", "정밀 렌즈", 2, "치명타 확률 +8%", {"crit_pct": 8}))

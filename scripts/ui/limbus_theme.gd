@@ -45,6 +45,11 @@ static func build_theme() -> Theme:
 
 	t.set_stylebox("panel", "PanelContainer", panel_style())
 	t.set_stylebox("panel", "Panel", panel_style())
+
+	# 툴팁(유닛 정보 / 기프트 목록)도 림버스 스타일로.
+	t.set_stylebox("panel", "TooltipPanel", panel_style(GOLD, BG))
+	t.set_color("font_color", "TooltipLabel", BONE)
+	t.set_font_size("font_size", "TooltipLabel", 14)
 	return t
 
 

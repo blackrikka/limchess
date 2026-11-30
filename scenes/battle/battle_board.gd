@@ -91,7 +91,7 @@ func _build_ui() -> void:
 		_speed_buttons.append(btn)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.add_child(center)
 	_banner = LimbusTheme.make_label("", 64, LimbusTheme.GOLD)

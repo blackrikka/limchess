@@ -30,6 +30,9 @@ var _start_btn: Button = null
 var _msg: Label = null
 var _board_slots: Array[SlotView] = []
 var _bench_slots: Array[SlotView] = []
+var _enemy_side: Control = null
+var _gift_panel: GiftPanel = null
+var _gift_btn: Button = null
 
 
 ## 준비 화면 열기. node_type = Enums.NodeType, enemy_setup = EnemyBuilder.build() 결과.
@@ -50,6 +53,8 @@ func _ready() -> void:
 	EventBus.board_changed.connect(_refresh_all)
 	EventBus.shop_changed.connect(_refresh_all)
 	EventBus.synergy_changed.connect(_refresh_all)
+	EventBus.gifts_changed.connect(_refresh_all)
+	EventBus.gifts_changed.connect(_gift_panel.refresh)
 	if _opened:
 		_start_round()
 
@@ -67,16 +72,16 @@ func _on_value_changed(_v: int) -> void:
 # ---------------------------------------------------------------- UI 구성
 
 func _build_ui() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var bg := ColorRect.new()
 	bg.color = LimbusTheme.BG
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 
 	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 14)
 	margin.add_theme_constant_override("margin_right", 14)
 	margin.add_theme_constant_override("margin_top", 10)
@@ -115,11 +120,16 @@ func _build_hud() -> Control:
 	return panel
 
 
+## 시너지 목록은 길어질 수 있으므로 스크롤 영역에 넣어 준비 화면 세로 높이를 넘기지 않게 한다.
 func _build_left() -> Control:
 	_synergy = SynergyHUD.new()
-	_synergy.custom_minimum_size = Vector2(250, 0)
-	_synergy.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	return _synergy
+	_synergy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(250, 0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.add_child(_synergy)
+	return scroll
 
 
 func _build_center() -> Control:
@@ -152,18 +162,31 @@ func _build_right() -> Control:
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(300, 0)
 	box.add_theme_constant_override("separation", 8)
-	box.add_child(LimbusWidgets.make_title("ENEMY PREVIEW", "적 미리보기"))
 
+	# 적 미리보기와 기프트 보관함은 같은 자리에서 번갈아 보인다 ('E.G.O 기프트' 버튼).
+	_enemy_side = VBoxContainer.new()
+	_enemy_side.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_enemy_side.add_theme_constant_override("separation", 8)
+	_enemy_side.add_child(LimbusWidgets.make_title("ENEMY PREVIEW", "적 미리보기"))
 	var panel := PanelContainer.new()
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.add_theme_stylebox_override("panel", LimbusTheme.panel_style(LimbusTheme.CRIMSON, LimbusTheme.PANEL))
 	_enemy_box = VBoxContainer.new()
 	_enemy_box.add_theme_constant_override("separation", 4)
 	panel.add_child(_enemy_box)
-	box.add_child(panel)
+	_enemy_side.add_child(panel)
+	box.add_child(_enemy_side)
+
+	_gift_panel = GiftPanel.new()
+	_gift_panel.screen = self
+	_gift_panel.visible = false
+	box.add_child(_gift_panel)
 
 	var btns := VBoxContainer.new()
 	btns.add_theme_constant_override("separation", 6)
+	_gift_btn = LimbusTheme.make_button("E.G.O 기프트 (0)", LimbusTheme.GOLD)
+	_gift_btn.pressed.connect(_on_gift_toggle)
+	btns.add_child(_gift_btn)
 	_reroll_btn = LimbusTheme.make_button("리롤 (%d)" % REROLL_COST_TEXT, LimbusTheme.GOLD)
 	_reroll_btn.pressed.connect(_on_reroll_pressed)
 	btns.add_child(_reroll_btn)
@@ -258,10 +281,19 @@ func _build_xp_block() -> Control:
 func _refresh_slots() -> void:
 	for i in range(_board_slots.size()):
 		var d: Dictionary = _state_unit(GameState.board, i)
-		_board_slots[i].set_unit(String(d.get("unit_id", "")), int(d.get("star", 1)))
+		var g: Array = d.get("gifts", [])
+		_board_slots[i].set_unit(String(d.get("unit_id", "")), int(d.get("star", 1)), g)
 	for i in range(_bench_slots.size()):
 		var d: Dictionary = _state_unit(GameState.bench, i)
-		_bench_slots[i].set_unit(String(d.get("unit_id", "")), int(d.get("star", 1)))
+		var g: Array = d.get("gifts", [])
+		_bench_slots[i].set_unit(String(d.get("unit_id", "")), int(d.get("star", 1)), g)
+
+
+func _on_gift_toggle() -> void:
+	var show_gifts := not _gift_panel.visible
+	_gift_panel.visible = show_gifts
+	_enemy_side.visible = not show_gifts
+	_refresh_all()
 
 
 func _state_unit(arr: Array, i: int) -> Dictionary:
@@ -274,6 +306,9 @@ func _state_unit(arr: Array, i: int) -> Dictionary:
 
 
 func _refresh_buttons() -> void:
+	if _gift_btn != null:
+		var n: int = GameState.owned_gifts.size()
+		_gift_btn.text = "← 적 미리보기" if _gift_panel.visible else ("E.G.O 기프트 (%d)" % n)
 	if _reroll_btn == null:
 		return
 	var free_n: int = GameState.free_rerolls
@@ -373,6 +408,50 @@ func handle_sell(data: Dictionary) -> void:
 	_refresh_all()
 
 
+func _zone_arr(zone: String) -> Array:
+	return GameState.board if zone == "board" else GameState.bench
+
+
+## 보관함 기프트 카드를 유닛 칸에 드롭 → 장착. data = {"kind":"gift","gift_id",...}
+func handle_gift_drop(data: Dictionary, zone: String, idx: int) -> void:
+	var gid: String = String(data.get("gift_id", ""))
+	var target: Dictionary = _state_unit(_zone_arr(zone), idx)
+	if target.is_empty():
+		_flash("기프트를 장착할 유닛이 없다")
+	elif GameState.equip_gift(gid, zone, idx):
+		_flash("%s 장착" % GameState.gift_name(gid))
+	else:
+		_flash("유닛당 기프트는 최대 %d개" % GameState.MAX_GIFTS_PER_UNIT)
+	_refresh_all()
+
+
+## 장착된 기프트를 다른 유닛 칸에 드롭 → 이동. data = {"kind":"gift_equipped","zone","index","slot",...}
+func handle_gift_move(data: Dictionary, zone: String, idx: int) -> void:
+	var ok: bool = GameState.move_gift(String(data.get("zone", "")), int(data.get("index", -1)),
+		int(data.get("slot", -1)), zone, idx)
+	if ok:
+		_flash("기프트 이동")
+	else:
+		_flash("이동할 수 없다 (대상 유닛 기프트가 가득 찼거나 같은 칸)")
+	_refresh_all()
+
+
+## 장착된 기프트를 기프트 패널에 드롭 → 해제.
+func handle_gift_return(data: Dictionary) -> void:
+	handle_unequip(String(data.get("zone", "")), int(data.get("index", -1)), int(data.get("slot", -1)))
+
+
+## 장착 기프트 칸 클릭 → 해제.
+func handle_unequip(zone: String, idx: int, slot: int) -> void:
+	var gid: String = ""
+	var target: Dictionary = _state_unit(_zone_arr(zone), idx)
+	if target.has("gifts") and slot >= 0 and slot < (target["gifts"] as Array).size():
+		gid = String(target["gifts"][slot])
+	if GameState.unequip_gift(zone, idx, slot) and gid != "":
+		_flash("%s 해제 (보관함으로)" % GameState.gift_name(gid))
+	_refresh_all()
+
+
 func _emit_board_changes() -> void:
 	EventBus.board_changed.emit()
 	EventBus.bench_changed.emit()
@@ -430,6 +509,7 @@ class SlotView extends Control:
 	var preview_only: bool = false
 	var uid: String = ""
 	var star: int = 1
+	var gifts: Array = []
 	var _hovered: bool = false
 
 	func _init() -> void:
@@ -443,35 +523,105 @@ class SlotView extends Control:
 		custom_minimum_size = slot_size
 		mouse_filter = Control.MOUSE_FILTER_STOP
 
-	func set_unit(new_uid: String, new_star: int) -> void:
+	func set_unit(new_uid: String, new_star: int, new_gifts: Array = []) -> void:
 		uid = new_uid
 		star = new_star
+		gifts = new_gifts.duplicate()
+		tooltip_text = _make_tooltip()
 		queue_redraw()
 
 	func _set_hover(v: bool) -> void:
 		_hovered = v
 		queue_redraw()
 
-	func _get_drag_data(_at_position: Vector2) -> Variant:
-		if preview_only or uid == "" or screen == null:
+	## 유닛 정보 툴팁: 이름/성급/코스트/체력·공격력, 장착 기프트 목록.
+	func _make_tooltip() -> String:
+		if uid == "":
+			return ""
+		var d: UnitData = DataRegistry.get_unit(uid)
+		var lines := PackedStringArray()
+		if d == null:
+			lines.append(uid)
+		else:
+			var sm: float = Unit.STAR_MULT[clampi(star, 1, 3) - 1]
+			lines.append("%s  %s  (C%d)" % [d.display_name, _stars_text(star), d.cost])
+			lines.append("체력 %d · 공격 %d" % [roundi(float(d.base_hp) * sm), roundi(float(d.base_atk) * sm)])
+		lines.append("기프트 %d/%d" % [gifts.size(), GameState.MAX_GIFTS_PER_UNIT])
+		for g in gifts:
+			var gd: GiftData = DataRegistry.get_gift(String(g))
+			var desc := "" if gd == null else gd.description
+			lines.append("  · %s  %s" % [GameState.gift_name(String(g)), desc])
+		return "\n".join(lines)
+
+	## 칸 안의 기프트 다이아몬드 중심 좌표 (i = 0..2). 유닛 플레이트 아래 줄.
+	func _diamond_center(i: int) -> Vector2:
+		return Vector2(size.x * 0.5 + float(i - 1) * 12.0, size.y - 22.0)
+
+	## 좌표가 몇 번째 다이아몬드 위인지 (-1 = 없음).
+	func _diamond_at(p: Vector2) -> int:
+		for i in range(GameState.MAX_GIFTS_PER_UNIT):
+			if p.distance_to(_diamond_center(i)) <= 7.0:
+				return i
+		return -1
+
+	func _get_drag_data(at_position: Vector2) -> Variant:
+		if preview_only or screen == null:
+			return null
+		# 장착 기프트 다이아몬드를 끌면 기프트 이동/해제 드래그
+		var slot := _diamond_at(at_position)
+		if uid != "" and slot >= 0 and slot < gifts.size():
+			var gid := String(gifts[slot])
+			set_drag_preview(LimbusTheme.make_label(GameState.gift_name(gid), 14, LimbusTheme.GOLD))
+			return {"kind": "gift_equipped", "zone": zone, "index": index, "slot": slot, "gift_id": gid}
+		if uid == "":
 			return null
 		var preview := SlotView.new()
 		preview.preview_only = true
 		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		preview.custom_minimum_size = size
 		preview.size = size
-		preview.set_unit(uid, star)
+		preview.set_unit(uid, star, gifts)
 		set_drag_preview(preview)
 		return {"zone": zone, "index": index}
 
-	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
-		if preview_only or screen == null:
+	func _gui_input(event: InputEvent) -> void:
+		# 다이아몬드 클릭(버튼 떼기) = 해제
+		if preview_only or screen == null or uid == "":
+			return
+		if event is InputEventMouseButton:
+			var mb := event as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
+				var slot := _diamond_at(mb.position)
+				if slot >= 0 and slot < gifts.size():
+					accept_event()
+					screen.handle_unequip(zone, index, slot)
+
+	func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
+		if preview_only or screen == null or not (data is Dictionary):
 			return false
-		return data is Dictionary and (data as Dictionary).has("zone")
+		var dd: Dictionary = data as Dictionary
+		var kind: String = String(dd.get("kind", "unit"))
+		if kind == "gift":
+			return uid != ""
+		if kind == "gift_equipped":
+			return uid != ""
+		return dd.has("zone")
 
 	func _drop_data(_at_position: Vector2, data: Variant) -> void:
 		var dd: Dictionary = data as Dictionary
-		screen.handle_move(String(dd.get("zone", "")), int(dd.get("index", -1)), zone, index)
+		var kind: String = String(dd.get("kind", "unit"))
+		if kind == "gift":
+			screen.handle_gift_drop(dd, zone, index)
+		elif kind == "gift_equipped":
+			screen.handle_gift_move(dd, zone, index)
+		else:
+			screen.handle_move(String(dd.get("zone", "")), int(dd.get("index", -1)), zone, index)
+
+	static func _stars_text(n: int) -> String:
+		var s := ""
+		for _i in range(n):
+			s += "★"
+		return s
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
@@ -492,15 +642,25 @@ class SlotView extends Control:
 		if _hovered or star >= 2:
 			border = LimbusTheme.GOLD
 		LimbusTheme.draw_slanted_rect(self, r, LimbusTheme.PANEL, border, 8.0)
-		var plate := Rect2(Vector2(6, 6), Vector2(size.x - 12, size.y * 0.6))
+		var plate := Rect2(Vector2(6, 6), Vector2(size.x - 12, size.y * 0.5))
 		LimbusTheme.draw_slanted_rect(self, plate, col.darkened(0.5), col, 6.0)
-		draw_string(font, Vector2(0, size.y * 0.48), disp.substr(0, 1), HORIZONTAL_ALIGNMENT_CENTER, size.x, 30, col.lightened(0.35))
-		draw_string(font, Vector2(0, size.y - 8), disp, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, LimbusTheme.BONE)
-		var stars: String = ""
-		for _s in range(star):
-			stars += "★"
+		draw_string(font, Vector2(0, size.y * 0.42), disp.substr(0, 1), HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, col.lightened(0.35))
+		draw_string(font, Vector2(0, size.y - 6), disp, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, LimbusTheme.BONE)
+		var stars: String = _stars_text(star)
 		draw_string(font, Vector2(6, 18), stars, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, LimbusTheme.GOLD)
 		draw_string(font, Vector2(size.x - 38, 18), "C%d" % cost, HORIZONTAL_ALIGNMENT_RIGHT, 32, 12, LimbusTheme.DIM)
+		# 기프트 슬롯 3개: 장착분은 금색 다이아몬드, 빈 칸은 어두운 외곽선.
+		for i in range(GameState.MAX_GIFTS_PER_UNIT):
+			var c := _diamond_center(i)
+			var pts := PackedVector2Array([
+				c + Vector2(0, -4.5), c + Vector2(4.5, 0), c + Vector2(0, 4.5), c + Vector2(-4.5, 0),
+			])
+			if i < gifts.size():
+				draw_colored_polygon(pts, LimbusTheme.GOLD)
+			else:
+				var outline := PackedVector2Array(pts)
+				outline.append(pts[0])
+				draw_polyline(outline, Color("#5a5447"), 1.0, true)
 
 
 ## 상점 위 판매 영역. 보드/벤치 유닛을 드롭하면 판매.

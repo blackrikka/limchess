@@ -17,3 +17,5 @@ signal bench_changed()
 signal board_changed()
 signal shop_changed()
 signal synergy_changed()
+## 기프트 장착/해제/강화/이동 등 기프트 상태가 바뀌었을 때.
+signal gifts_changed()

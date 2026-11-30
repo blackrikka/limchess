@@ -24,14 +24,14 @@ var _pending: Dictionary = {}
 func _ready() -> void:
 	_root = Control.new()
 	_root.name = "Root"
-	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.theme = LimbusTheme.build_theme()
 	add_child(_root)
 
 	_bg = ColorRect.new()
 	_bg.color = LimbusTheme.BG
-	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_bg)
 
@@ -104,11 +104,11 @@ func _on_node_chosen(c: int, r: int) -> void:
 
 func _show_title() -> void:
 	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(center)
 
@@ -198,6 +198,8 @@ func _on_battle_finished(won: bool) -> void:
 	if GameState.dante_hp <= 0:
 		_show_gameover()
 		return
+	# 전투 화면(배너 포함)을 걷어내고 맵으로 돌아간 뒤 결과 패널을 띄운다. 배너가 패널 위에 겹치지 않도록.
+	_set_screen(MirrorMap.new())
 	if is_boss:
 		if won:
 			_show_victory()
@@ -322,17 +324,17 @@ func _random_gift() -> GiftData:
 ## 어두운 배경 위 카드 패널. 화면(end screen)과 오버레이 양쪽에 쓴다.
 func _card_panel(en: String, ko: String, lines: Array, button_text: String, on_press: Callable) -> Control:
 	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
 
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.8)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(dim)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(center)
 

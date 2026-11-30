@@ -20,6 +20,11 @@ const ZONE_BOARD := "board"
 const ZONE_BENCH := "bench"
 ## 판매 환급 배수: star 1=1배, 2=3배, 3=9배 (cost 곱).
 const SELL_MULT := [1, 3, 9]
+## 유닛 1명이 장착할 수 있는 기프트 수.
+const MAX_GIFTS_PER_UNIT := 3
+## 기프트 강화 단계: 0='' (기본), 1='+', 2='++'(최대). 효과 배율은 인덱스 그대로.
+const MAX_GIFT_PLUS := 2
+const GIFT_PLUS_FACTOR := [1.0, 1.5, 2.0]
 
 var dante_hp: int = 100
 var dante_max_hp: int = 100
@@ -149,12 +154,184 @@ func sell_unit(from_board: bool, index: int) -> int:
 	if inst == null:
 		return 0
 	var refund := _sell_refund(inst)
+	# 판매한 유닛의 기프트는 보관함으로 돌아간다.
+	for g in inst["gifts"]:
+		owned_gifts.append(String(g))
 	arr[index] = null
 	add_gold(refund)
 	EventBus.board_changed.emit()
 	EventBus.bench_changed.emit()
 	EventBus.synergy_changed.emit()
+	EventBus.gifts_changed.emit()
 	return refund
+
+
+## ---------------------------------------------------------------- 기프트
+
+## 보관함(owned_gifts)의 기프트 한 개를 유닛에 장착한다. 실패 조건: 유닛 없음, 3개 가득 참, 보관함에 없음.
+func equip_gift(gift_id: String, zone: String, index: int) -> bool:
+	var inst := _unit_at(zone, index)
+	if inst.is_empty():
+		return false
+	var gifts: Array = inst["gifts"]
+	if gifts.size() >= MAX_GIFTS_PER_UNIT:
+		return false
+	var oi := owned_gifts.find(gift_id)
+	if oi < 0:
+		return false
+	owned_gifts.remove_at(oi)
+	gifts.append(gift_id)
+	_emit_gift_changes()
+	return true
+
+
+## 장착 기프트 한 개(gift_slot)를 해제해 보관함으로 돌려보낸다.
+func unequip_gift(zone: String, index: int, gift_slot: int) -> bool:
+	var inst := _unit_at(zone, index)
+	if inst.is_empty():
+		return false
+	var gifts: Array = inst["gifts"]
+	if gift_slot < 0 or gift_slot >= gifts.size():
+		return false
+	owned_gifts.append(String(gifts[gift_slot]))
+	gifts.remove_at(gift_slot)
+	_emit_gift_changes()
+	return true
+
+
+## 유닛 간 기프트 이동(장착 기프트 하나를 다른 유닛으로). 대상이 3개 가득 찼으면 false.
+func move_gift(from_zone: String, from_index: int, gift_slot: int, to_zone: String, to_index: int) -> bool:
+	if from_zone == to_zone and from_index == to_index:
+		return false
+	var src := _unit_at(from_zone, from_index)
+	var dst := _unit_at(to_zone, to_index)
+	if src.is_empty() or dst.is_empty():
+		return false
+	var sg: Array = src["gifts"]
+	var dg: Array = dst["gifts"]
+	if gift_slot < 0 or gift_slot >= sg.size() or dg.size() >= MAX_GIFTS_PER_UNIT:
+		return false
+	dg.append(String(sg[gift_slot]))
+	sg.remove_at(gift_slot)
+	_emit_gift_changes()
+	return true
+
+
+## 기프트 id의 강화 단계(0/1/2). "gift_x++"는 2.
+static func gift_plus_level(gift_id: String) -> int:
+	return mini(gift_id.length() - gift_id.rstrip("+").length(), MAX_GIFT_PLUS)
+
+
+## 강화 단계를 제외한 기본 id.
+static func gift_base_id(gift_id: String) -> String:
+	return gift_id.rstrip("+")
+
+
+## 표시 이름: 기프트 이름 + 강화 표시('+' / '++'). 데이터가 없으면 id 그대로.
+func gift_name(gift_id: String) -> String:
+	var gd: GiftData = DataRegistry.get_gift(gift_id)
+	var nm := gift_id
+	if gd != null:
+		nm = gd.display_name
+	return nm + plus_marks(gift_plus_level(gift_id))
+
+
+## 기프트 id 목록의 합산 효과. 키별 합계(float). '+'는 ×1.5, '++'는 ×2.0 배율.
+func gift_effective_mods(gift_ids: Array) -> Dictionary:
+	var out: Dictionary = {}
+	for g in gift_ids:
+		var gid := String(g)
+		var gd: GiftData = DataRegistry.get_gift(gid)
+		if gd == null:
+			continue
+		var factor := float(GIFT_PLUS_FACTOR[gift_plus_level(gid)])
+		for key in gd.stat_mods.keys():
+			out[key] = float(out.get(key, 0.0)) + float(gd.stat_mods[key]) * factor
+	return out
+
+
+## 강화 대상 목록. 보관함 기프트와 장착 기프트 모두 포함(최대 단계도 포함하며, UI에서 비활성 처리).
+## 항목: {"where": "owned"|"unit", "index": int(보관함 인덱스 또는 칸 인덱스), "zone": String, "slot": int, "gift_id": String, "unit_name": String}
+func enhance_candidates() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i in range(owned_gifts.size()):
+		out.append({"where": "owned", "index": i, "zone": "", "slot": -1,
+			"gift_id": owned_gifts[i], "unit_name": ""})
+	for zone in [ZONE_BOARD, ZONE_BENCH]:
+		var arr := _zone_array(zone)
+		for i in range(arr.size()):
+			var inst = arr[i]
+			if inst == null:
+				continue
+			var uname := String(inst["unit_id"])
+			var ud := DataRegistry.get_unit(uname)
+			if ud != null:
+				uname = ud.display_name
+			var gifts: Array = inst["gifts"]
+			for s in range(gifts.size()):
+				out.append({"where": "unit", "index": i, "zone": zone, "slot": s,
+					"gift_id": String(gifts[s]), "unit_name": uname})
+	return out
+
+
+## 기프트 한 개를 한 단계 강화('+' 추가). 이미 최대 단계이거나 대상이 없으면 false.
+func enhance_gift_ref(ref: Dictionary) -> bool:
+	var gid := ""
+	if String(ref.get("where", "")) == "owned":
+		var oi := int(ref.get("index", -1))
+		if oi < 0 or oi >= owned_gifts.size():
+			return false
+		gid = owned_gifts[oi]
+		var nxt := _enhanced_id(gid)
+		if nxt == "":
+			return false
+		owned_gifts[oi] = nxt
+	else:
+		var inst := _unit_at(String(ref.get("zone", "")), int(ref.get("index", -1)))
+		if inst.is_empty():
+			return false
+		var gifts: Array = inst["gifts"]
+		var slot := int(ref.get("slot", -1))
+		if slot < 0 or slot >= gifts.size():
+			return false
+		var nxt2 := _enhanced_id(String(gifts[slot]))
+		if nxt2 == "":
+			return false
+		gifts[slot] = nxt2
+	_emit_gift_changes()
+	return true
+
+
+static func _enhanced_id(gift_id: String) -> String:
+	var lvl := gift_plus_level(gift_id)
+	if lvl >= MAX_GIFT_PLUS:
+		return ""
+	return gift_base_id(gift_id) + plus_marks(lvl + 1)
+
+
+## 강화 단계 표시 문자열: 0='', 1='+', 2='++'.
+static func plus_marks(lvl: int) -> String:
+	var s := ""
+	for _i in range(lvl):
+		s += "+"
+	return s
+
+
+func _unit_at(zone: String, index: int) -> Dictionary:
+	var arr := _zone_array(zone)
+	if index < 0 or index >= arr.size():
+		return {}
+	var inst = arr[index]
+	if inst == null:
+		return {}
+	return inst as Dictionary
+
+
+func _emit_gift_changes() -> void:
+	EventBus.gifts_changed.emit()
+	EventBus.board_changed.emit()
+	EventBus.bench_changed.emit()
+
 
 
 ## 칸 이동. zone ∈ "board" / "bench". 대상 칸이 차 있으면 스왑.
@@ -395,23 +572,27 @@ func _group_add(groups: Dictionary, inst: Dictionary, ref: Vector2i) -> void:
 	(groups[key] as Array).append(ref)
 
 
+## 3개 합성. 대상 칸(refs[0])이 기프트를 우선 유지하고, 나머지 기프트는 최대 3개까지 채우며 넘치면 보관함으로 돌린다.
 func _apply_merge(refs: Array) -> void:
 	var target: Vector2i = refs[0]
 	var tgt: Dictionary = _slot_value(target)
-	var gifts: Array[String] = []
-	for g in tgt["gifts"]:
-		if not gifts.has(g):
-			gifts.append(g)
-	for k in range(1, refs.size()):
-		var ref: Vector2i = refs[k]
+	var pool: Array[String] = []
+	for ref in refs:
 		var src: Dictionary = _slot_value(ref)
 		for g in src["gifts"]:
-			if not gifts.has(g):
-				gifts.append(g)
-		_set_slot(ref, null)
+			pool.append(String(g))
+		if ref != target:
+			_set_slot(ref, null)
+	var kept: Array[String] = []
+	for g in pool:
+		if kept.size() < MAX_GIFTS_PER_UNIT:
+			kept.append(g)
+		else:
+			owned_gifts.append(g)
 	tgt["star"] = int(tgt["star"]) + 1
-	tgt["gifts"] = gifts
+	tgt["gifts"] = kept
 	_set_slot(target, tgt)
+	EventBus.gifts_changed.emit()
 	EventBus.board_changed.emit()
 	EventBus.bench_changed.emit()
 	EventBus.synergy_changed.emit()

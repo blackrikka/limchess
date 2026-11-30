@@ -62,19 +62,15 @@ func setup(unit_data: UnitData, star_level: int, team_id: int, gift_list: Array,
 	gifts = gift_list.duplicate()
 	alive = true
 	sp = 0
-	var mana_start := 0.0
-	for g in gifts:
-		var gd = DataRegistry.get_gift(String(g))
-		if gd == null:
-			continue
-		var m: Dictionary = gd.stat_mods
-		hp_mult += float(m.get("hp_pct", 0.0)) / 100.0
-		atk_mult += float(m.get("atk_pct", 0.0)) / 100.0
-		crit_pct += float(m.get("crit_pct", 0.0))
-		atk_speed_mult += float(m.get("atk_speed_pct", 0.0)) / 100.0
-		mana_start += float(m.get("mana_start", 0.0))
-		burn_bonus += int(m.get("burn_bonus", 0))
-		bleed_bonus += int(m.get("bleed_bonus", 0))
+	# 기프트 합산 효과 (강화 '+'/'++' 배율 포함). 적 유닛은 gifts가 비어 있으면 효과 없음.
+	var mods: Dictionary = GameState.gift_effective_mods(gifts)
+	hp_mult = 1.0 + float(mods.get("hp_pct", 0.0)) / 100.0
+	atk_mult = 1.0 + float(mods.get("atk_pct", 0.0)) / 100.0
+	crit_pct = float(mods.get("crit_pct", 0.0))
+	atk_speed_mult = 1.0 + float(mods.get("atk_speed_pct", 0.0)) / 100.0
+	burn_bonus = roundi(float(mods.get("burn_bonus", 0.0)))
+	bleed_bonus = roundi(float(mods.get("bleed_bonus", 0.0)))
+	var mana_start := float(mods.get("mana_start", 0.0))
 	var sm: float = STAR_MULT[star - 1]
 	max_hp = float(data.base_hp) * sm * hp_mult
 	hp = max_hp
@@ -243,7 +239,7 @@ func strike(tgt: Unit, skill: SkillData, heads: bool, power: float, basic: bool)
 	_apply_keyword(tgt, skill)
 	if basic and burn_tier >= 1:
 		tgt.status.burn_interval = burn_interval
-		tgt.status.apply(Enums.Keyword.BURN, 1, 2)
+		tgt.status.apply(Enums.Keyword.BURN, 1 + burn_bonus, 2)
 
 
 func _apply_keyword(tgt: Unit, skill: SkillData) -> void:
@@ -356,9 +352,9 @@ func _draw() -> void:
 		initial = data.display_name.substr(0, 1)
 	draw_string(fnt, Vector2(-42, -6), initial, HORIZONTAL_ALIGNMENT_CENTER, 84.0, 40, col)
 
-	# 성급 별
+	# 성급 별 (플레이트 왼쪽 위 안쪽: 위쪽 칸의 이름표와 겹치지 않게)
 	for i in star:
-		draw_circle(Vector2((float(i) - float(star - 1) * 0.5) * 14.0, -56.0), 4.0, LimbusTheme.GOLD)
+		draw_circle(Vector2(-35.0 + float(i) * 10.0, -38.0), 3.5, LimbusTheme.GOLD)
 
 	# SP 인디케이터
 	var sp_col := LimbusTheme.SP_BLUE if sp >= 0 else LimbusTheme.CRIMSON
