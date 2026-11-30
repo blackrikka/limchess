@@ -421,7 +421,15 @@ func xp_buy() -> bool:
 		return false
 	if not spend_gold(XP_BUY_COST):
 		return false
-	bus_xp += XP_BUY_AMOUNT
+	add_bus_xp(XP_BUY_AMOUNT)
+	return true
+
+
+## 버스 경험치를 직접 더하고 레벨업을 처리한다(최대 레벨이면 무시). 디버그 치트와 xp_buy가 함께 쓴다.
+func add_bus_xp(amount: int) -> void:
+	if bus_level >= MAX_BUS_LEVEL or amount <= 0:
+		return
+	bus_xp += amount
 	while bus_level < MAX_BUS_LEVEL:
 		var need := xp_to_next_level(bus_level)
 		if bus_xp < need:
@@ -430,7 +438,7 @@ func xp_buy() -> bool:
 		bus_level += 1
 	if bus_level >= MAX_BUS_LEVEL:
 		bus_xp = 0
-	return true
+	EventBus.gold_changed.emit(gold)
 
 
 ## 현재 레벨 → 다음 레벨까지 필요한 XP. 최대 레벨이면 0.

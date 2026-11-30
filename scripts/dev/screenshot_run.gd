@@ -86,10 +86,12 @@ func _run() -> void:
 	await _wait(0.8)
 	var board: BattleBoard = _main.get("_screen") as BattleBoard
 	if board != null:
-		await _snap("06_battle_start")
-		await _wait(4.0)
-		await _snap("07_battle_mid")
 		board.speed_scale = 3.0
+		await _snap("06_battle_start")
+		# 전투 중 여러 시점: 겹침/라벨 겹침/팝업 쌓임 확인용
+		for k in range(6):
+			await _wait(2.2)
+			await _snap("07_battle_t%02d" % k)
 		var t0 := Time.get_ticks_msec()
 		while _main.get("_overlay") == null and Time.get_ticks_msec() - t0 < 120000:
 			await _wait(0.5)

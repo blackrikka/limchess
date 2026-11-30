@@ -37,6 +37,8 @@ func _ready() -> void:
 
 	EventBus.request_scene.connect(_on_request_scene)
 	EventBus.node_chosen.connect(_on_node_chosen)
+	if OS.is_debug_build():
+		add_child(DebugOverlay.new(self))
 	_show_title()
 
 

@@ -2,7 +2,8 @@ extends Node
 ## 헤드리스 스모크 테스트.
 ## 실행: godot --headless --path /home/user/limchess res://scripts/dev/smoke_test.tscn
 ## 검증: 런 시작 → 벤치/3합성 → 상점/리롤/구매 → 라운드 수입 → 시너지 계산 → 적 생성
-##       → 전투(3배속, battle_finished까지) → 맵 생성/경로 걷기 → 사건 결과 → Main 전체 흐름.
+##       → 전투(3배속, battle_finished까지) → 무작위 4v4 전투 20회(매 틱 점유 불변식 검사)
+##       → 경로 계획기 → 일시정지/배속 키/디버그 치트 → 맵 생성/경로 걷기 → 사건 결과 → Main 전체 흐름.
 ## 종료 코드: 실패가 하나도 없으면 0, 있으면 1.
 
 const BATTLE_TIMEOUT_SEC = 120.0
@@ -36,6 +37,9 @@ func _run() -> void:
 	_test_map_walk()
 	await _test_battle([], [], 0)
 	await _test_battle_setup()
+	await _test_random_battles()
+	_test_planner()
+	await _test_playtest_aids()
 	await _test_main_flow()
 	print("== result: %d passed, %d failed" % [_passes, _fails])
 	get_tree().quit(1 if _fails > 0 else 0)
@@ -418,6 +422,195 @@ func _run_battle(ps: Array, es: Array, mods: Dictionary) -> void:
 		"battle elapsed within timeout bound")
 	board.queue_free()
 	await get_tree().process_frame
+
+
+# ---------------------------------------------------------------- 무작위 전투 (불변식 검사)
+
+## 4v4 무작위 구성. team 0은 x 0..3, team 1은 x 4..7 칸에 배치한다.
+func _random_setup(team: int, n: int) -> Array:
+	var pool: Array[String] = []
+	for ud in _dr().all_units():
+		pool.append(ud.unit_id)
+	if team == 1:
+		pool.append("monster_hound")
+		pool.append("monster_thug")
+	var cells: Array[Vector2i] = []
+	for x in range(4):
+		for y in range(4):
+			cells.append(Vector2i(x + (4 if team == 1 else 0), y))
+	cells.shuffle()
+	var out: Array = []
+	for i in range(n):
+		out.append({"unit_id": pool.pick_random(), "star": 1 + randi() % 2, "gifts": [], "cell": cells[i]})
+	return out
+
+
+## 전투를 프레임 대기 없이 step()으로 끝까지 진행하며 매 틱 불변식을 검사한다.
+## 불변식: (1) 살아있는 두 유닛이 같은 논리 칸을 점유하지 않는다, (2) 각 유닛은 자기 칸에 등록되어 있다.
+func _test_random_battles() -> void:
+	print("[battle: 20 random 4v4, per-tick occupancy invariant]")
+	var battles := 20
+	var max_ticks := 20000
+	var finished_count := 0
+	var overlap_ticks := 0
+	var reg_errors := 0
+	var passing_ticks := 0
+	var max_elapsed := 0.0
+	var total_ticks := 0
+	var wins := 0
+	for i in range(battles):
+		seed(7000 + i)
+		var board := BattleBoard.new()
+		get_tree().root.add_child(board)
+		board.speed_scale = 3.0
+		var counters := {"overlap": 0, "reg": 0, "passing": 0}
+		board.tick_hook = func() -> void:
+			var g: BoardGrid = board.grid
+			if not g.overlapping_cells().is_empty():
+				counters["overlap"] = int(counters["overlap"]) + 1
+			for u in board.units:
+				if is_instance_valid(u) and u.alive:
+					if not g.units_at(u.cell).has(u):
+						counters["reg"] = int(counters["reg"]) + 1
+					if u.is_passing():
+						counters["passing"] = int(counters["passing"]) + 1
+		board.start(_random_setup(0, 4), _random_setup(1, 4), {})
+		var ticks := 0
+		while board.running and ticks < max_ticks:
+			# 청크 단위 dt: 합(Clash) 중에는 Engine.time_scale이 0.4이므로 그 값을 곱해 실시간과 맞춘다.
+			board.step((1.0 / 60.0) * Engine.time_scale)
+			ticks += 1
+		total_ticks += ticks
+		overlap_ticks += int(counters["overlap"])
+		reg_errors += int(counters["reg"])
+		passing_ticks += int(counters["passing"])
+		if board.is_finished():
+			finished_count += 1
+		if board.result_won:
+			wins += 1
+		max_elapsed = maxf(max_elapsed, board.elapsed)
+		board.queue_free()
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+	check(finished_count == battles, "all %d random battles terminate (finished %d)" % [battles, finished_count])
+	check(max_elapsed <= BattleBoard.TIMEOUT + 0.5, "no random battle exceeds the %.0fs timeout (max %.1fs)" % [BattleBoard.TIMEOUT, max_elapsed])
+	check(overlap_ticks == 0, "no two alive units share a cell at any tick (%d ticks over %d battles)" % [total_ticks, battles])
+	check(reg_errors == 0, "every alive unit is registered on its own cell at every tick")
+	print("  info  total ticks %d, passing-through-ally ticks %d, player wins %d/%d" % [total_ticks, passing_ticks, wins, battles])
+
+
+# ---------------------------------------------------------------- 경로 계획 / 플레이테스트 보조
+
+## BoardGrid.plan_approach: 아군은 통과하되 정지하지 않고, 사거리 밖/점유 칸에는 서지 않는다.
+func _test_planner() -> void:
+	print("[board grid planner]")
+	var g := BoardGrid.new()
+	g.setup(Vector2.ZERO)
+	# 배치: 아군 (1,0)·(2,0), 이동자 (0,0), 적 (3,0). 아군 칸은 통과만 가능해야 한다.
+	var ally_b := _fake_unit(0, Vector2i(1, 0), g)
+	var ally_c := _fake_unit(0, Vector2i(2, 0), g)
+	var mover := _fake_unit(0, Vector2i(0, 0), g)
+	var foe := _fake_unit(1, Vector2i(3, 0), g)
+	var plan: Dictionary = g.plan_approach(mover, foe.cell, 1)
+	check(not plan.is_empty(), "planner finds a stop cell in range of the enemy")
+	if not plan.is_empty():
+		var goal: Vector2i = plan["goal"]
+		check(g.can_stop(goal, mover) and BoardGrid.chebyshev(goal, foe.cell) <= 1,
+			"planner goal is free and within range (goal %s)" % str(goal))
+		check(goal != Vector2i(1, 0) and goal != Vector2i(2, 0), "planner never picks an ally-occupied cell as the stop")
+		var path: PackedVector2Array = plan["path"]
+		check(path.size() >= 1 and Vector2i(path[path.size() - 1]) == goal, "planner path ends at the goal")
+	var none: Dictionary = g.plan_approach(mover, foe.cell, 0)
+	check(none.is_empty(), "no reachable stop cell -> planner returns empty (unit waits, no overlap)")
+	var enemy_wall := Unit.new()
+	enemy_wall.team = 1
+	enemy_wall.cell = Vector2i(1, 1)
+	g.occupy(enemy_wall.cell, enemy_wall)
+	check(not g.passable_for(Vector2i(1, 1), 0), "enemy-occupied cell is solid for allies")
+	check(g.passable_for(Vector2i(1, 0), 0), "ally-occupied cell is passable (ghosting)")
+	g.vacate(Vector2i(1, 1), enemy_wall)
+	for u in [ally_b, ally_c, mover, foe, enemy_wall]:
+		u.free()
+
+
+## 격자 테스트용 최소 유닛(Unit 노드). 팀/칸을 설정하고 격자에 등록한다.
+func _fake_unit(team: int, c: Vector2i, g: BoardGrid) -> Unit:
+	var u := Unit.new()
+	u.team = team
+	u.cell = c
+	g.occupy(c, u)
+	return u
+
+
+## 일시정지 / 배속 키 / 디버그 치트 (F2~F8)
+func _test_playtest_aids() -> void:
+	print("[playtest aids: pause / speed keys / debug cheats]")
+	seed(4242)
+	var board := BattleBoard.new()
+	get_tree().root.add_child(board)
+	board.start(_random_setup(0, 2), _random_setup(1, 2), {})
+	board.step(1.0 / 60.0)
+	var e0 := board.elapsed
+	check(e0 > 0.0, "battle advances while running")
+	board.toggle_pause()
+	board.step(0.5)
+	check(board.paused and is_equal_approx(board.elapsed, e0), "Space pause freezes battle time")
+	board.toggle_pause()
+	board.step(1.0 / 60.0)
+	check(not board.paused and board.elapsed > e0, "resume continues battle time")
+	var ev := InputEventKey.new()
+	ev.pressed = true
+	ev.keycode = KEY_2
+	board._unhandled_input(ev)
+	check(is_equal_approx(board.speed_scale, 2.0), "key 2 sets 2x speed")
+	ev.keycode = KEY_3
+	board._unhandled_input(ev)
+	check(is_equal_approx(board.speed_scale, 3.0), "key 3 sets 3x speed")
+	ev.keycode = KEY_1
+	board._unhandled_input(ev)
+	check(is_equal_approx(board.speed_scale, 1.0), "key 1 sets 1x speed")
+	ev.keycode = KEY_SPACE
+	board._unhandled_input(ev)
+	check(board.paused, "Space key toggles pause")
+	board.debug_force_result(true)
+	check(board.is_finished() and board.result_won, "debug force-win finishes the battle as a win")
+	board.queue_free()
+	await get_tree().process_frame
+
+	_gs().new_run()
+	var ov := DebugOverlay.new(null)
+	get_tree().root.add_child(ov)
+	await get_tree().process_frame
+	_send_key(ov, KEY_F1)
+	check(ov._help.visible, "F1 opens the debug help panel")
+	_send_key(ov, KEY_F1)
+	check(not ov._help.visible, "F1 closes the debug help panel")
+	var gold0: int = _gs().gold
+	_send_key(ov, KEY_F2)
+	check(_gs().gold == gold0 + 20, "F2 adds 20 encephalin")
+	_send_key(ov, KEY_F3)
+	check(_gs().bench.filter(func(x): return x != null).size() >= 1, "F3 adds random units to the bench")
+	var gifts0: int = _gs().owned_gifts.size()
+	_send_key(ov, KEY_F4)
+	check(_gs().owned_gifts.size() == gifts0 + 3, "F4 adds 3 random gifts to the inventory")
+	_gs().damage_dante(40)
+	_send_key(ov, KEY_F5)
+	check(_gs().dante_hp == _gs().dante_max_hp, "F5 heals Dante to full")
+	var shards0: int = _gs().mirror_shards
+	_send_key(ov, KEY_F7)
+	check(_gs().mirror_shards == shards0 + 2, "F7 adds 2 mirror shards")
+	var lv0: int = _gs().bus_level
+	_send_key(ov, KEY_F8)
+	check(_gs().bus_level > lv0, "F8 adds bus xp and levels up (%d -> %d)" % [lv0, _gs().bus_level])
+	ov.queue_free()
+	await get_tree().process_frame
+
+
+func _send_key(target: Node, keycode: int) -> void:
+	var ev := InputEventKey.new()
+	ev.pressed = true
+	ev.keycode = keycode as Key
+	target._unhandled_input(ev)
 
 
 # ---------------------------------------------------------------- Main 전체 흐름

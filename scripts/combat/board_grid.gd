@@ -1,30 +1,31 @@
 class_name BoardGrid
 extends RefCounted
-## 8x4 전장 격자. AStarGrid2D 기반 경로 탐색.
-## 적군 점유 타일만 장애물이며, 같은 팀 점유 타일은 통과(고스팅)할 수 있다.
-## 최종 목적지가 점유되어 있으면 그 직전까지의 경로를 반환한다.
+## 8x4 전장 격자.
+## 불변식: 살아있는 유닛은 자기 논리 칸(unit.cell)을 혼자 점유한다(정지한 칸은 항상 비어 있어야 한다).
+## - 적군 점유 칸은 장애물. 아군 점유 칸은 "통과"만 가능하다(시각적으로 겹쳐 지나갈 수 있음).
+## - 정지(목적지)는 비어 있고 다른 이동자가 예약하지 않은 칸에서만 한다.
+## - 목적지 예약(reserve)으로 같은 칸을 두 유닛이 동시에 노리는 일을 막는다(유닛 순서대로 결정적).
 
 const COLS := 8
 const ROWS := 4
 const CELL_W := 120.0
 const CELL_H := 110.0
+const NEIGHBORS: Array[Vector2i] = [
+	Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
+	Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1),
+]
 
 var origin: Vector2 = Vector2.ZERO
-var _astar: AStarGrid2D = null
-## Vector2i -> Array(Unit). 한 칸에 여러 유닛이 겹칠 수 있다(아군 통과 중).
+## Vector2i -> Array(Unit). 논리 점유. 정상 상태에서는 칸당 1명.
 var _occ: Dictionary = {}
+## Vector2i(목적지) -> Unit(예약자).
+var _resv: Dictionary = {}
 
 
 func setup(origin_px: Vector2 = Vector2.ZERO) -> void:
 	origin = origin_px
-	_astar = AStarGrid2D.new()
-	_astar.region = Rect2i(0, 0, COLS, ROWS)
-	_astar.cell_size = Vector2.ONE
-	_astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_AT_LEAST_ONE_WALKABLE
-	_astar.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	_astar.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	_astar.update()
 	_occ.clear()
+	_resv.clear()
 
 
 func in_bounds(c: Vector2i) -> bool:
@@ -62,7 +63,7 @@ func vacate(c: Vector2i, unit: Object = null) -> void:
 		_occ.erase(c)
 
 
-## 살아있는 유닛 목록(칸에 겹친 아군 포함).
+## 살아있는 유닛 목록(논리 점유).
 func units_at(c: Vector2i) -> Array:
 	var out: Array = []
 	if _occ.has(c):
@@ -93,31 +94,83 @@ func has_enemy_at(c: Vector2i, team: int) -> bool:
 	return false
 
 
-## from -> to 경로(출발점 제외). 적군 점유 칸은 장애물, 아군 점유 칸은 통과 가능.
-## 목적지가 누군가에게 점유되어 있으면 목적지 직전 칸까지만 반환한다.
-func find_path(from: Vector2i, to: Vector2i, mover_team: int, mover: Object = null) -> PackedVector2Array:
+## 통과 가능: 격자 안이고 적군이 없는 칸(아군/자기 칸은 통과 가능).
+func passable_for(c: Vector2i, team: int) -> bool:
+	return in_bounds(c) and not has_enemy_at(c, team)
+
+
+## 정지 가능: 격자 안이고, mover 이외의 살아있는 유닛이 없고, 다른 유닛이 예약하지 않은 칸.
+func can_stop(c: Vector2i, mover: Object) -> bool:
+	if not in_bounds(c):
+		return false
+	if is_occupied_by_other(c, mover):
+		return false
+	var r: Variant = _resv.get(c, null)
+	if r != null and r != mover and is_instance_valid(r) and r.alive:
+		return false
+	return true
+
+
+func reserve(c: Vector2i, mover: Object) -> void:
+	_resv[c] = mover
+
+
+func release_reservation(mover: Object) -> void:
+	var keys: Array = []
+	for k in _resv.keys():
+		if _resv[k] == mover:
+			keys.append(k)
+	for k in keys:
+		_resv.erase(k)
+
+
+## mover가 target_cell 기준 reach 이내(체비셰프)에서 정지할 수 있는 가장 가까운 칸까지의 경로.
+## BFS 층 단위 탐색: 같은 층의 정지 가능 칸 중 목표에 가장 가까운 칸을 고른다(결정적).
+## 반환: {"goal": Vector2i, "path": PackedVector2Array(출발점 제외)} 또는 빈 Dictionary(도달 가능한 칸 없음).
+## 경로 중간 칸은 아군 통과 가능, 마지막 칸은 can_stop이어야 한다.
+func plan_approach(mover: Object, target_cell: Vector2i, reach: int) -> Dictionary:
+	if mover == null or not is_instance_valid(mover):
+		return {}
+	var start: Vector2i = mover.cell
+	var team: int = mover.team
+	var parent: Dictionary = {start: start}
+	var frontier: Array[Vector2i] = [start]
+	while not frontier.is_empty():
+		var best := Vector2i(-1, -1)
+		var best_e := INF
+		for c in frontier:
+			if chebyshev(c, target_cell) <= reach and can_stop(c, mover):
+				var e := Vector2(c).distance_to(Vector2(target_cell))
+				if e < best_e:
+					best_e = e
+					best = c
+		if best.x >= 0:
+			return {"goal": best, "path": _reconstruct(parent, start, best)}
+		var nxt: Array[Vector2i] = []
+		for c in frontier:
+			for d in NEIGHBORS:
+				var n: Vector2i = c + d
+				if parent.has(n) or not passable_for(n, team):
+					continue
+				# 대각 이동: 두 직교 이웃 중 하나라도 통과 가능해야 한다.
+				if d.x != 0 and d.y != 0:
+					if not passable_for(Vector2i(c.x + d.x, c.y), team) and not passable_for(Vector2i(c.x, c.y + d.y), team):
+						continue
+				parent[n] = c
+				nxt.append(n)
+		frontier = nxt
+	return {}
+
+
+func _reconstruct(parent: Dictionary, start: Vector2i, goal: Vector2i) -> PackedVector2Array:
+	var rev: Array[Vector2i] = []
+	var c: Vector2i = goal
+	while c != start:
+		rev.append(c)
+		c = parent[c]
 	var out := PackedVector2Array()
-	if _astar == null or not in_bounds(from) or not in_bounds(to) or from == to:
-		return out
-	var solids: Array[Vector2i] = []
-	for key in _occ.keys():
-		var c: Vector2i = key
-		for u in _occ[key]:
-			if is_instance_valid(u) and u.alive and u != mover and u.team != mover_team:
-				solids.append(c)
-				_astar.set_point_solid(c, true)
-				break
-	_astar.set_point_solid(to, false)
-	var pts: PackedVector2Array = _astar.get_point_path(from, to)
-	for c in solids:
-		_astar.set_point_solid(c, false)
-	if pts.size() < 2:
-		return out
-	var end_idx := pts.size() - 1
-	if is_occupied_by_other(to, mover):
-		end_idx -= 1
-	for i in range(1, end_idx + 1):
-		out.append(pts[i])
+	for i in range(rev.size() - 1, -1, -1):
+		out.append(Vector2(rev[i]))
 	return out
 
 
@@ -155,3 +208,12 @@ func find_free_adjacent(center: Vector2i, team: int) -> Vector2i:
 				best_d = d
 				best = c
 	return best
+
+
+## 디버그: 두 살아있는 유닛이 같은 논리 칸을 점유한 칸 목록(정상이면 빈 배열).
+func overlapping_cells() -> Array:
+	var out: Array = []
+	for k in _occ.keys():
+		if units_at(k).size() > 1:
+			out.append(k)
+	return out

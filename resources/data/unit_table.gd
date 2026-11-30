@@ -51,11 +51,11 @@ static func build_enemies(skills: Dictionary) -> Array[UnitData]:
 	var out: Array[UnitData] = []
 	var mon_color := Color(0.45, 0.40, 0.35)
 	var boss_color := Color(0.50, 0.05, 0.08)
-	out.append(_make("monster_hound", "사냥개", -1, 1, Enums.ThemeTag.NONE, [], 350, 35, 1, 1.8,
+	out.append(_make("monster_hound", "사냥개", -1, 1, Enums.ThemeTag.NONE, [], 480, 50, 1, 1.8,
 		mon_color, skills, "trait_monster_hound"))
-	out.append(_make("monster_thug", "폭력배", -1, 1, Enums.ThemeTag.NONE, [], 520, 40, 1, 1.0,
+	out.append(_make("monster_thug", "폭력배", -1, 1, Enums.ThemeTag.NONE, [], 700, 55, 1, 1.0,
 		mon_color, skills, "trait_monster_thug"))
-	var boss := _make("boss_nchromer", "크로머 (N사)", -1, 5, Enums.ThemeTag.NONE, [], 3200, 90, 2, 0.8,
+	var boss := _make("boss_nchromer", "크로머 (N사)", -1, 5, Enums.ThemeTag.NONE, [], 4000, 110, 2, 0.8,
 		boss_color, skills, "trait_boss_nchromer")
 	boss.stagger_thresholds.assign([0.35, 0.7])
 	out.append(boss)

@@ -9,6 +9,9 @@ signal battle_finished(player_won: bool)
 const TIMEOUT := 60.0
 const RESULT_DELAY := 1.6
 const POPUP_LIFE := 0.9
+const POPUP_RISE := 34.0
+## 1/2/3 키 → 배속.
+const SPEED_KEYS := {KEY_1: 1.0, KEY_2: 2.0, KEY_3: 3.0}
 
 var grid: BoardGrid = null
 var units: Array = []
@@ -16,7 +19,11 @@ var modifiers: Dictionary = {}
 var speed_scale := 1.0
 var elapsed := 0.0
 var running := false
+var paused := false
+var result_won := false
 var clash: ClashManager = null
+## 디버그 훅: step()이 한 틱을 끝낼 때마다 호출된다(인자 없음). 불변식 검사용.
+var tick_hook: Callable = Callable()
 
 var _finished := false
 var _popups: Array = []
@@ -55,6 +62,8 @@ func start(player_setup: Array, enemy_setup: Array, modifiers_in: Dictionary) ->
 	SynergyEffects.apply_battle_start(units, {})
 	elapsed = 0.0
 	_finished = false
+	paused = false
+	result_won = false
 	running = true
 	_refresh_speed_buttons()
 	queue_redraw()
@@ -86,6 +95,8 @@ func _build_ui() -> void:
 	for s in [1, 2, 3]:
 		var btn: Button = LimbusTheme.make_button("%dx" % s, LimbusTheme.GOLD)
 		btn.custom_minimum_size = Vector2(54, 34)
+		# 포커스를 받으면 Space(일시정지)가 버튼 클릭으로 가로채지므로 포커스를 끈다.
+		btn.focus_mode = Control.FOCUS_NONE
 		btn.pressed.connect(_on_speed_pressed.bind(float(s)))
 		bar.add_child(btn)
 		_speed_buttons.append(btn)
@@ -100,9 +111,43 @@ func _build_ui() -> void:
 	_refresh_speed_buttons()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	if event.keycode == KEY_SPACE:
+		toggle_pause()
+		get_viewport().set_input_as_handled()
+	elif SPEED_KEYS.has(event.keycode):
+		_on_speed_pressed(float(SPEED_KEYS[event.keycode]))
+		get_viewport().set_input_as_handled()
+
+
 func _on_speed_pressed(v: float) -> void:
 	speed_scale = v
 	_refresh_speed_buttons()
+
+
+## 일시정지 토글. 합(Clash) 중이면 슬로모션도 함께 멈추고 재개 시 복구한다.
+func toggle_pause() -> void:
+	if not running:
+		return
+	paused = not paused
+	if clash != null and clash.active:
+		Engine.time_scale = 1.0 if paused else ClashManager.SLOWMO_SCALE
+
+
+func is_finished() -> bool:
+	return _finished
+
+
+func is_active() -> bool:
+	return running and not _finished
+
+
+## 디버그/치트: 현재 전투를 즉시 승/패로 끝낸다.
+func debug_force_result(won: bool) -> void:
+	if is_active():
+		_finish(won)
 
 
 func _refresh_speed_buttons() -> void:
@@ -152,9 +197,20 @@ func _spawn_team(setup: Array, team: int) -> void:
 
 
 func _process(delta: float) -> void:
-	if running and clash != null and clash.active:
+	step(delta)
+	_update_popups(delta)
+	_update_ui()
+	queue_redraw()
+
+
+## 전투 한 틱. delta는 Engine.time_scale이 적용된 실시간 델타(_process와 동일 의미).
+## 헤드리스 봇/스모크 테스트는 이 함수를 직접 호출해 프레임 대기 없이 전투를 진행한다.
+func step(delta: float) -> void:
+	if not running or paused:
+		return
+	if clash != null and clash.active:
 		clash.process_clash(delta)
-	elif running:
+	else:
 		var dt := delta * speed_scale
 		elapsed += dt
 		for u in units.duplicate():
@@ -163,9 +219,8 @@ func _process(delta: float) -> void:
 			if is_instance_valid(u) and u.alive:
 				u.tick(dt)
 		_check_end()
-	_update_popups(delta)
-	_update_ui()
-	queue_redraw()
+	if tick_hook.is_valid():
+		tick_hook.call()
 
 
 func _check_end() -> void:
@@ -201,7 +256,9 @@ func _finish(player_won: bool) -> void:
 	if _finished:
 		return
 	_finished = true
+	result_won = player_won
 	running = false
+	paused = false
 	if clash != null and clash.active:
 		clash.cancel()
 	Engine.time_scale = 1.0
@@ -239,6 +296,7 @@ func on_unit_died(dead: Unit, killer: Variant, bleeding: bool) -> void:
 	units.erase(dead)
 	if grid != null:
 		grid.vacate(dead.cell, dead)
+		grid.release_reservation(dead)
 	for u in units:
 		if is_instance_valid(u) and u.alive and u.team == dead.team:
 			u.add_sp(-10)
@@ -281,8 +339,21 @@ func heal_lowest_ally(team: int, amount: float) -> void:
 		best.hp = minf(best.max_hp, best.hp + amount)
 
 
+## 데미지 팝업. 같은 자리에 쌓이지 않도록 위치를 무작위로 흩고, 각자 다른 속도로 떠오른다.
 func popup(pos: Vector2, text: String, color: Color) -> void:
-	_popups.append({"pos": pos, "text": text, "color": color, "t": 0.0})
+	# 후보 여러 개 중 살아있는 팝업과 가장 멀리 떨어진 자리를 고른다(같은 자리에 쌓이지 않게).
+	var best := pos
+	var best_d := -1.0
+	for i in range(10):
+		var cand := pos + Vector2(randf_range(-48.0, 48.0), randf_range(-26.0, 10.0))
+		var nearest := INF
+		for p in _popups:
+			nearest = minf(nearest, cand.distance_to(Vector2(p["pos"])))
+		if nearest > best_d:
+			best_d = nearest
+			best = cand
+	_popups.append({"pos": best, "vx": randf_range(-14.0, 14.0),
+		"text": text, "color": color, "t": 0.0})
 
 
 # ---------- 연출 / UI ----------
@@ -293,7 +364,7 @@ func _update_popups(delta: float) -> void:
 	var keep: Array = []
 	for p in _popups:
 		p["t"] = float(p["t"]) + delta
-		p["pos"] = Vector2(p["pos"]) + Vector2(0, -28.0 * delta)
+		p["pos"] = Vector2(p["pos"]) + Vector2(float(p["vx"]), -POPUP_RISE) * delta
 		if float(p["t"]) < POPUP_LIFE:
 			keep.append(p)
 	_popups = keep
@@ -303,7 +374,8 @@ func _update_ui() -> void:
 	if _time_label == null:
 		return
 	var secs := int(elapsed)
-	_time_label.text = "ROUND  %02d:%02d" % [secs / 60, secs % 60]
+	var suffix := "  (일시정지 · SPACE)" if paused else ""
+	_time_label.text = "ROUND  %02d:%02d%s" % [secs / 60, secs % 60, suffix]
 
 
 func _draw() -> void:
@@ -340,4 +412,8 @@ func _draw() -> void:
 	for p in _popups:
 		var a := clampf(1.0 - float(p["t"]) / POPUP_LIFE, 0.0, 1.0)
 		var c: Color = p["color"]
-		draw_string(fnt, Vector2(p["pos"]), String(p["text"]), HORIZONTAL_ALIGNMENT_CENTER, 80.0, 22, Color(c.r, c.g, c.b, a))
+		var pp: Vector2 = Vector2(p["pos"])
+		# 텍스트 상자를 중심 정렬(폭 80)해 유닛 중심 위에 놓는다.
+		draw_string_outline(fnt, pp + Vector2(-40.0, 0.0), String(p["text"]), HORIZONTAL_ALIGNMENT_CENTER, 80.0, 20,
+			3, Color(0, 0, 0, a * 0.8))
+		draw_string(fnt, pp + Vector2(-40.0, 0.0), String(p["text"]), HORIZONTAL_ALIGNMENT_CENTER, 80.0, 20, Color(c.r, c.g, c.b, a))

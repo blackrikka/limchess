@@ -64,12 +64,13 @@ func _start(a: Unit, b: Unit) -> void:
 	_heads_b = b.roll_heads(_skill_b)
 	_sum_a = _total(_skill_a, _heads_a)
 	_sum_b = _total(_skill_b, _heads_b)
-	_start_a = a.position
-	_start_b = b.position
 	_t = 0.0
 	active = true
+	# 상태 전환(이동 중이면 시각 위치가 논리 칸으로 되돌아감) 후에 시작 위치를 잡는다.
 	a.machine.change(&"clash")
 	b.machine.change(&"clash")
+	_start_a = a.position
+	_start_b = b.position
 	Engine.time_scale = SLOWMO_SCALE
 	EventBus.clash_started.emit(a, b)
 

@@ -8,7 +8,8 @@ const MAX_SP := 45
 var data: UnitData = null
 var star := 1
 var team := 0            # 0 = 아군, 1 = 적
-var cell := Vector2i.ZERO
+var cell := Vector2i.ZERO       # 논리 칸(점유 기준). 정지한 칸만 가능.
+var visual_cell := Vector2i.ZERO  # 시각적으로 있는 칸(통과 중이면 cell과 다를 수 있음).
 var hp := 1.0
 var max_hp := 1.0
 var mana := 0.0
@@ -100,6 +101,7 @@ func _process(_delta: float) -> void:
 
 func place(c: Vector2i) -> void:
 	cell = c
+	visual_cell = c
 	if board != null:
 		board.grid.occupy(c, self)
 	snap_to_cell()
@@ -110,6 +112,7 @@ func snap_to_cell() -> void:
 		position = board.grid.cell_to_world(cell)
 
 
+## 논리 칸을 바꾼다(정지). 이동 중 시각 위치도 이 칸에 맞춘다.
 func step_to(c: Vector2i) -> void:
 	if board != null:
 		board.grid.vacate(cell, self)
@@ -117,6 +120,19 @@ func step_to(c: Vector2i) -> void:
 		board.grid.occupy(cell, self)
 	else:
 		cell = c
+	visual_cell = c
+
+
+## 아군 칸을 시각적으로 지나가는 중이면 true. 이때는 정지할 수 없다(decide가 이동을 유지시킨다).
+func is_passing() -> bool:
+	return visual_cell != cell
+
+
+## 통과 중이면 시각 위치를 논리 칸으로 되돌린다(상태 전환 시 호출).
+func end_passing() -> void:
+	if is_passing():
+		visual_cell = cell
+		snap_to_cell()
 
 
 func knockback_from(src: Unit) -> void:
@@ -157,6 +173,9 @@ func decide() -> StringName:
 		retarget_t = 0.5
 	if target == null:
 		return &"idle"
+	# 아군 칸을 지나가는 중이면 정지할 수 없다(목적지까지 계속 이동).
+	if is_passing():
+		return &"move"
 	var d := BoardGrid.chebyshev(cell, target.cell)
 	if d <= attack_range:
 		if mana >= max_mana:
@@ -337,11 +356,12 @@ func _draw() -> void:
 	var fnt: Font = ThemeDB.fallback_font
 	var col := _sinner_color()
 	var flip := team == 1
-	var plate := Rect2(-42, -46, 84, 76)
+	# 플레이트는 칸(120x110) 안쪽 상단에 둔다. 이름은 플레이트 안에만 그리고, 상태 줄은 플레이트 아래 한 번만 그린다.
+	var plate := Rect2(-40, -46, 80, 62)
 
 	# 적은 좌우 반전 + 붉은 외곽선
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0 if flip else 1.0, 1.0))
-	LimbusTheme.draw_slanted_rect(self, plate, LimbusTheme.PANEL, LimbusTheme.CRIMSON if flip else col, 12.0)
+	LimbusTheme.draw_slanted_rect(self, plate, LimbusTheme.PANEL, LimbusTheme.CRIMSON if flip else col, 10.0)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	if flash > 0.0:
@@ -350,38 +370,40 @@ func _draw() -> void:
 	var initial := "?"
 	if data.display_name != "":
 		initial = data.display_name.substr(0, 1)
-	draw_string(fnt, Vector2(-42, -6), initial, HORIZONTAL_ALIGNMENT_CENTER, 84.0, 40, col)
+	draw_string(fnt, Vector2(-40, -8), initial, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 34, col)
 
-	# 성급 별 (플레이트 왼쪽 위 안쪽: 위쪽 칸의 이름표와 겹치지 않게)
+	# 이름표(플레이트 안 하단). 폰트를 작게 해 이웃 칸과 겹치지 않게 한다.
+	draw_string(fnt, Vector2(-40, 13), data.display_name, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 10, LimbusTheme.BONE)
+
+	# 성급 별 (플레이트 왼쪽 위 안쪽)
 	for i in star:
-		draw_circle(Vector2(-35.0 + float(i) * 10.0, -38.0), 3.5, LimbusTheme.GOLD)
+		draw_circle(Vector2(-33.0 + float(i) * 8.0, -38.0), 2.8, LimbusTheme.GOLD)
 
-	# SP 인디케이터
+	# SP 인디케이터 (플레이트 오른쪽 위 안쪽)
 	var sp_col := LimbusTheme.SP_BLUE if sp >= 0 else LimbusTheme.CRIMSON
-	draw_circle(Vector2(44, -40), 10.0, sp_col)
-	draw_string(fnt, Vector2(34, -35), str(sp), HORIZONTAL_ALIGNMENT_CENTER, 20.0, 11, LimbusTheme.BONE)
+	draw_circle(Vector2(28, -38), 8.0, sp_col)
+	draw_string(fnt, Vector2(12, -34), str(sp), HORIZONTAL_ALIGNMENT_CENTER, 32.0, 9, LimbusTheme.BONE)
 
-	# 체력 / 마나 바
+	# 체력 / 마나 바 (플레이트 하단)
 	var hp_ratio := clampf(hp / max_hp, 0.0, 1.0) if max_hp > 0.0 else 0.0
-	draw_rect(Rect2(-42, 36, 84, 6), LimbusTheme.PANEL_LIGHT)
-	draw_rect(Rect2(-42, 36, 84.0 * hp_ratio, 6), LimbusTheme.HP_GREEN)
-	draw_rect(Rect2(-42, 44, 84, 4), LimbusTheme.PANEL_LIGHT)
-	draw_rect(Rect2(-42, 44, 84.0 * clampf(mana / max_mana, 0.0, 1.0), 4), LimbusTheme.MANA)
+	draw_rect(Rect2(-40, 19, 80, 5), LimbusTheme.PANEL_LIGHT)
+	draw_rect(Rect2(-40, 19, 80.0 * hp_ratio, 5), LimbusTheme.HP_GREEN)
+	draw_rect(Rect2(-40, 26, 80, 3), LimbusTheme.PANEL_LIGHT)
+	draw_rect(Rect2(-40, 26, 80.0 * clampf(mana / max_mana, 0.0, 1.0), 3), LimbusTheme.MANA)
 
-	# 이름 / 상태이상
-	draw_string(fnt, Vector2(-60, 62), data.display_name, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 13, LimbusTheme.BONE)
-	var cx := -44.0
+	# 상태이상 줄 (플레이트 아래, 한 줄에만)
+	var cx := -40.0
 	if status.has(Enums.Keyword.BURN):
-		draw_string(fnt, Vector2(cx, 80), "화 %d" % int(status.potency.get(Enums.Keyword.BURN, 0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, LimbusTheme.CRIMSON)
-		cx += 30.0
+		draw_string(fnt, Vector2(cx, 42), "화 %d" % int(status.potency.get(Enums.Keyword.BURN, 0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, LimbusTheme.CRIMSON)
+		cx += 26.0
 	if status.has(Enums.Keyword.BLEED):
-		draw_string(fnt, Vector2(cx, 80), "출 %d" % int(status.potency.get(Enums.Keyword.BLEED, 0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, LimbusTheme.BONE)
-		cx += 30.0
+		draw_string(fnt, Vector2(cx, 42), "출 %d" % int(status.potency.get(Enums.Keyword.BLEED, 0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, LimbusTheme.BONE)
+		cx += 26.0
 	var ch := status.charge()
 	if ch > 0:
-		draw_string(fnt, Vector2(cx, 80), "충 %d" % ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, LimbusTheme.GOLD)
+		draw_string(fnt, Vector2(cx, 42), "충 %d" % ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, LimbusTheme.GOLD)
 
 	if state == &"clash":
-		draw_rect(plate.grow(4.0), LimbusTheme.GOLD, false, 2.0)
+		draw_rect(plate.grow(3.0), LimbusTheme.GOLD, false, 2.0)
 	elif state == &"stagger":
-		draw_string(fnt, Vector2(-40, -62), "STAGGER", HORIZONTAL_ALIGNMENT_CENTER, 80.0, 12, LimbusTheme.GOLD)
+		draw_string(fnt, Vector2(-40, 56), "STAGGER", HORIZONTAL_ALIGNMENT_CENTER, 80.0, 10, LimbusTheme.GOLD)
