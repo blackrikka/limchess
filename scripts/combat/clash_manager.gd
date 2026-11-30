@@ -62,8 +62,9 @@ func _start(a: Unit, b: Unit) -> void:
 	_skill_b = b.pick_skill()
 	_heads_a = a.roll_heads(_skill_a)
 	_heads_b = b.roll_heads(_skill_b)
-	_sum_a = _total(_skill_a, _heads_a)
-	_sum_b = _total(_skill_b, _heads_b)
+	# 합계 = 코인 합 × 스킬 위력 배율(충전은 소모하지 않고 미리보기). 승자만 resolve에서 소모한다.
+	_sum_a = _total(_skill_a, _heads_a) * a.compute_power(_skill_a, null, false, false)
+	_sum_b = _total(_skill_b, _heads_b) * b.compute_power(_skill_b, null, false, false)
 	_t = 0.0
 	active = true
 	# 상태 전환(이동 중이면 시각 위치가 논리 칸으로 되돌아감) 후에 시작 위치를 잡는다.
@@ -119,14 +120,16 @@ func _resolve() -> void:
 	var half := false
 	if board != null and loser.team == 0:
 		half = bool(board.modifiers.get("clash_loss_half_power", false))
-	# 승자: 스킬 발동(미리 굴린 코인 사용)
+	# 승자: 충전을 실제 소모하고 그 위력을 확정해 스킬 발동(미리 굴린 코인 사용)
+	var w_power := winner.compute_power(w_skill, null, false, true)
 	winner.target = loser
-	winner.pending_skill = {"skill": w_skill, "target": loser, "heads": w_heads, "power": 1.0}
+	winner.pending_skill = {"skill": w_skill, "target": loser, "heads": w_heads, "power": w_power}
 	winner.machine.change(&"skill")
-	# 패자: 스킬 캔슬 또는 (아군 옵션) 50% 위력 발동. 마나 35% 환급.
+	# 패자: 스킬 캔슬 또는 (아군 옵션) 50% 위력 발동(충전은 소모하지 않음). 마나 35% 환급.
 	loser.target = winner
 	if half:
-		loser.pending_skill = {"skill": l_skill, "target": winner, "heads": l_heads, "power": 0.5}
+		var l_power := 0.5 * loser.compute_power(l_skill, null, false, false)
+		loser.pending_skill = {"skill": l_skill, "target": winner, "heads": l_heads, "power": l_power}
 		loser.machine.change(&"skill")
 	else:
 		loser.machine.change(&"idle")

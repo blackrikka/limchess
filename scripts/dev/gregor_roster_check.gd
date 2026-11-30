@@ -193,6 +193,32 @@ func _test_synergies() -> void:
 
 # ---------------------------------------------------------------- 5) 키워드 효과 (단위)
 
+class _GaugeHost extends RefCounted:
+	## 진동 게이지·기절 호스트 최소 구현 (실제 Unit에는 아직 없음, WP-B 전). test_status.gd FakeHost와 동일 프로토콜.
+	var alive := true
+	var team := 1
+	var star := 1
+	var hp := 100.0
+	var sp := 0
+	var mana := 10.0
+	var gauge := 0.0
+	var stun_calls := 0
+
+	func take_damage(amount: float, _source, _info: Dictionary = {}) -> void:
+		hp -= amount
+
+	func stun(_dur: float, _src = null) -> bool:
+		stun_calls += 1
+		return true
+
+	func add_tremor_gauge(frac: float) -> void:
+		gauge += frac
+		if gauge >= 1.0:
+			gauge = 0.0
+			stun(1.2)
+
+
+
 func _find(board: BattleBoard, uid: String, team: int) -> Unit:
 	for u in board.units:
 		if is_instance_valid(u) and u.alive and u.team == team and u.data.unit_id == uid:
@@ -219,31 +245,59 @@ func _test_keyword_effects() -> void:
 	var thug := _find(board, "monster_thug", 1)
 	check(thug != null, "enemy thug spawned")
 	if thug != null:
-		var hp0 := thug.hp
-		thug.status.apply(Enums.Keyword.RUPTURE, 3, 2)
+		var st: StatusComponent = thug.status
+		var attacker = null  # 코인 출처 키 0
+		# 파열(§2.4): 부여만으로는 폭발 없음. 코인을 맞을 때마다 p×0.5 피해, c는 행동(seq)당 1 소모.
+		thug.sp = 0
+		var hp0: float = thug.hp
+		st.apply(Enums.Keyword.RUPTURE, 3, 2)
 		check(is_equal_approx(thug.hp, hp0), "first rupture application does not burst (no stacks yet)")
-		thug.status.apply(Enums.Keyword.RUPTURE, 3, 1)
-		# 폭발: 저장 potency 3 + 아군 파열 보너스 3 = 6, count 2 -> 1 후 +1 = 2
-		check(is_equal_approx(thug.hp, hp0 - 6.0), "rupture burst = potency + team bonus (hp %.1f -> %.1f)" % [hp0, thug.hp])
-		check(thug.status.count.get(Enums.Keyword.RUPTURE, 0) == 2, "rupture count: 2 -> 1 (burst) -> 2 (new stacks)")
+		st.on_coin_received(attacker, 1)
+		check(is_equal_approx(thug.hp, hp0 - 1.5), "rupture per coin = p3 x 0.5 = 1.5 (hp %.1f -> %.1f)" % [hp0, thug.hp])
+		st.on_coin_received(attacker, 1)
+		check(st.get_count(Enums.Keyword.RUPTURE) == 1 and is_equal_approx(thug.hp, hp0 - 3.0),
+			"same action seq: 2nd coin hits, c not consumed again (c %d)" % st.get_count(Enums.Keyword.RUPTURE))
+		st.on_coin_received(attacker, 2)
+		check(not st.has(Enums.Keyword.RUPTURE) and is_equal_approx(thug.hp, hp0 - 4.5),
+			"new action seq consumes c: 1 -> 0 removes rupture (hp %.1f)" % thug.hp)
 
-		var hp1 := thug.hp
-		# 팀 진동 보너스 +1로 타격당 스택 2 -> 3타 만에 5 이상이 되어 폭발
+		# 진동 폭발(§2.3): HP 피해 p×1.5, c −1, p 유지. 실제 Unit은 아직 게이지/기절 호스트 메서드가 없어 HP만 검사.
+		st.clear_all()
+		hp0 = thug.hp
+		st.apply(Enums.Keyword.TREMOR, 10, 3)
+		st.tremor_burst(null)
+		check(is_equal_approx(thug.hp, hp0 - 15.0), "TREMOR burst = p10 x 1.5 = 15 damage (hp %.1f -> %.1f)" % [hp0, thug.hp])
+		check(st.get_count(Enums.Keyword.TREMOR) == 2, "TREMOR burst consumes c -1 (3 -> 2)")
+		check(st.get_potency(Enums.Keyword.TREMOR) == 10, "TREMOR potency kept after burst (p 10)")
+
+		# 진동 게이지(§2.3): 폭발당 p×0.03 = 0.30 → 4번째 폭발에서 1.0 도달 → stun 1회. 기절 훅은 가짜 호스트로 검증.
+		var gh := _GaugeHost.new()
+		var gst := StatusComponent.new(gh)
+		gst.apply(Enums.Keyword.TREMOR, 10, 5)
 		for i in range(3):
-			thug.status.apply(Enums.Keyword.TREMOR, 2, 1)
-		check(thug.state == &"stagger", "TREMOR reaching 5 stacks stuns (state %s)" % str(thug.state))
-		check(thug.hp < hp1, "TREMOR burst deals damage")
-		check(not thug.status.has(Enums.Keyword.TREMOR), "TREMOR stacks reset after burst")
+			gst.tremor_burst(null)
+		check(gh.stun_calls == 0 and is_equal_approx(gh.gauge, 0.9),
+			"TREMOR gauge 0.90 after 3 bursts, no stun yet (stun %d, gauge %.2f)" % [gh.stun_calls, gh.gauge])
+		gst.tremor_burst(null)
+		check(gh.stun_calls == 1, "TREMOR gauge reaches 1.0 on 4th burst -> stun once (got %d)" % gh.stun_calls)
 
+		# 침잠(§2.5): SP > -45 → SP −ceil(p/2), 마나 −2, c −1 (행동당 1회).
+		st.clear_all()
 		thug.sp = 0
 		thug.mana = 10.0
-		thug.status.apply(Enums.Keyword.SINKING, 4, 0)
-		check(thug.sp == -4 - 0, "SINKING reduces target SP by potency (sp %d)" % thug.sp)
-		check(is_equal_approx(thug.mana, 7.0), "SINKING reduces mana by 3 (mana %.1f)" % thug.mana)
-		thug.sp = -28
-		var hp2 := thug.hp
-		thug.status.apply(Enums.Keyword.SINKING, 4, 0)
-		check(thug.sp <= -30 and thug.hp < hp2, "SINKING at SP <= -30 adds extra damage (sp %d)" % thug.sp)
+		st.apply(Enums.Keyword.SINKING, 4, 3)
+		st.on_coin_received(attacker, 1)
+		check(thug.sp == -2, "SINKING above threshold: SP -ceil(4/2) = -2 (sp %d)" % thug.sp)
+		check(is_equal_approx(thug.mana, 8.0), "SINKING reduces mana by 2 (mana %.1f)" % thug.mana)
+		check(st.get_count(Enums.Keyword.SINKING) == 2, "SINKING c -1 per action (3 -> 2)")
+		# 우울(§2.5): SP ≤ -45 → SP 대신 p×1.0 피해. (실제 Unit.take_damage의 SP −2 부작용은 WP-B 전까지 검사하지 않음)
+		st.clear_all()
+		thug.sp = -45
+		var hp2: float = thug.hp
+		st.apply(Enums.Keyword.SINKING, 4, 3)
+		st.on_coin_received(attacker, 1)
+		check(is_equal_approx(thug.hp, hp2 - 4.0), "SINKING at SP <= -45 deals depression damage p4 x1.0 = 4.0 (hp %.1f -> %.1f)" % [hp2, thug.hp])
+		st.clear_all()
 	board.queue_free()
 	SynergyEffects.kw_bonus = [{}, {}]
 

@@ -1,11 +1,11 @@
 class_name SkillState
 extends State
 ## 스킬 시전. 마나가 가득 차면 발동(마나 0으로 소모).
-## 첫 프레임에 skill_cast_requested를 보내 합(Clash) 여부를 확인한다.
-## 합에서 이긴 경우 pending_skill(미리 굴린 코인)로 진입하므로 요청을 다시 보내지 않는다.
+## 첫 프레임에 행동 seq 증가·출혈 발동 후 skill_cast_requested를 보내 합(Clash) 여부를 확인한다.
+## - 합이 시작되면 이 상태는 빠져나가고, 승자는 pending_skill(미리 굴린 코인 + 확정된 위력)으로 다시 진입한다.
+## - 합이 없으면 요청 직후 충전을 실제로 소모하고 코인을 친다(충전은 합 승자에서만 소모).
 
 const DURATION := 0.9
-const CHARGE_MULT := 1.4
 
 var _elapsed := 0.0
 var _skill: SkillData = null
@@ -30,21 +30,21 @@ func enter() -> void:
 	var pend: Dictionary = unit.pending_skill
 	unit.pending_skill = {}
 	unit.mana = 0.0
-	_power = unit.skill_power_mult
 	if not pend.is_empty():
+		# 합 승자: 위력·충전 소모는 ClashManager가 이미 확정했다.
 		_pre = true
 		_requested = true
 		_skill = pend.get("skill", null)
 		_target = pend.get("target", null)
 		_heads = pend.get("heads", [])
-		_power *= float(pend.get("power", 1.0))
+		_power = float(pend.get("power", 1.0))
 	else:
 		_pre = false
 		_requested = false
 		_skill = unit.pick_skill()
 		_target = unit.target
-		if unit.status.consume_charge():
-			_power *= CHARGE_MULT
+		# 합 판정 전이므로 충전은 소모하지 않는다(미리보기 배율만).
+		_power = unit.compute_power(_skill, null, false, false)
 	_dur = DURATION
 	if _skill != null:
 		_dur = unit.skill_duration(_skill)
@@ -60,15 +60,18 @@ func update(delta: float) -> void:
 		return
 	if not _requested:
 		_requested = true
-		unit.on_action()
+		unit.begin_action(_hits.size())
 		if machine.current != self or not unit.alive:
 			return
 		EventBus.skill_cast_requested.emit(unit, _target)
 		if machine.current != self:
-			return
+			return  # 합 시작: 결과는 ClashManager가 pending_skill로 돌려준다.
+		# 합이 없었다: 충전을 이 시점에 실제 소모한다.
+		_power = unit.compute_power(_skill, null, false, true)
 	_elapsed += delta
 	unit.lunge = sin(clampf(_elapsed / _dur, 0.0, 1.0) * PI) * 8.0
-	while _next < _hits.size() and _elapsed >= float(_hits[_next]):
+	var n := _hits.size()
+	while _next < n and _elapsed >= float(_hits[_next]):
 		var tgt = _resolve_target()
 		if tgt == null:
 			break
@@ -77,7 +80,7 @@ func update(delta: float) -> void:
 			heads = bool(_heads[_next])
 		else:
 			heads = unit.roll_one()
-		unit.strike(tgt, _skill, heads, _power, false)
+		unit.strike(tgt, _skill, heads, _power, false, _next, n)
 		_next += 1
 		if machine.current != self:
 			return

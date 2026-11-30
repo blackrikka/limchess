@@ -12,9 +12,15 @@ const POPUP_LIFE := 0.9
 const POPUP_RISE := 34.0
 ## 1/2/3 키 → 배속.
 const SPEED_KEYS := {KEY_1: 1.0, KEY_2: 2.0, KEY_3: 3.0}
+## W사 T2 순간이동 쿨(유닛당, 전투 시간 기준).
+const TELEPORT_COOLDOWN := 3.0
+## 츠바이 T2 재부여 보호막 비율.
+const ZWEI_REGRANT_RATIO := 0.15
 
 var grid: BoardGrid = null
 var units: Array = []
+## 이번 전투에 등장한 모든 유닛(사망 유닛 포함). damage_report용.
+var all_units: Array = []
 var modifiers: Dictionary = {}
 var speed_scale := 1.0
 var elapsed := 0.0
@@ -35,6 +41,12 @@ var _ui: CanvasLayer = null
 var _time_label: Label = null
 var _banner: Label = null
 var _speed_buttons: Array = []
+## step 끝에 일괄 실행되는 지연 효과(Callable). 실행 중 추가된 것은 다음 step에 처리된다.
+var _queue: Array = []
+## 순간이동 쿨: instance_id → 남은 초.
+var _tp_cd: Dictionary = {}
+## 츠바이 T2 재부여를 이미 쓴 유닛: instance_id → true.
+var _zwei_done: Dictionary = {}
 
 
 func _ready() -> void:
@@ -47,6 +59,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	running = false
+	_unbind_events()
 	if clash != null and clash.active:
 		clash.cancel()
 
@@ -64,7 +77,8 @@ func start(player_setup: Array, enemy_setup: Array, modifiers_in: Dictionary) ->
 	for u in units:
 		if u.team == 0 and start_sp != 0:
 			u.add_sp(start_sp)
-	SynergyEffects.apply_battle_start(units, {})
+	SynergyEffects.apply_battle_start(units, modifiers)
+	_bind_events()
 	elapsed = 0.0
 	_finished = false
 	paused = false
@@ -166,10 +180,15 @@ func _refresh_speed_buttons() -> void:
 func _clear_units() -> void:
 	if clash != null and clash.active:
 		clash.cancel()
+	_unbind_events()
 	for u in units:
 		if is_instance_valid(u):
 			u.queue_free()
 	units.clear()
+	all_units.clear()
+	_queue.clear()
+	_tp_cd.clear()
+	_zwei_done.clear()
 	_popups.clear()
 	running = false
 
@@ -199,6 +218,29 @@ func _spawn_team(setup: Array, team: int) -> void:
 		add_child(u)
 		u.place(c)
 		units.append(u)
+		all_units.append(u)
+
+
+## 이벤트 연결: 혈찬(라 만차 T2)은 출혈 피해 시그널에서 처리한다.
+func _bind_events() -> void:
+	if not EventBus.status_triggered.is_connected(_on_status_triggered):
+		EventBus.status_triggered.connect(_on_status_triggered)
+
+
+func _unbind_events() -> void:
+	if EventBus.status_triggered.is_connected(_on_status_triggered):
+		EventBus.status_triggered.disconnect(_on_status_triggered)
+
+
+func _on_status_triggered(unit: Variant, keyword: int, amount: int) -> void:
+	if keyword != Enums.Keyword.BLEED or amount <= 0 or not units.has(unit):
+		return
+	var st = unit.status
+	if st == null or st.foe_ctx == null:
+		return
+	if st.foe_ctx.theme(Enums.ThemeTag.LAMANCHALAND) < 2:
+		return
+	SynergyEffects.blood_feast(self, st.foe_ctx, float(amount) * SynergyEffects.BLOOD_FEAST_RATIO)
 
 
 func _process(delta: float) -> void:
@@ -236,6 +278,7 @@ func step(delta: float) -> void:
 		return
 	if clash != null and clash.active:
 		clash.process_clash(delta)
+		flush_effects()
 	else:
 		var dt := delta * speed_scale
 		elapsed += dt
@@ -244,9 +287,45 @@ func step(delta: float) -> void:
 				break
 			if is_instance_valid(u) and u.alive:
 				u.tick(dt)
+		flush_effects()
+		tick_synergy(dt)
 		_check_end()
 	if tick_hook.is_valid():
 		tick_hook.call()
+
+
+## 지연 효과 큐에 넣는다. 다음 flush_effects()(= step 끝)에 실행된다.
+func queue_effect(cb: Callable) -> void:
+	_queue.append(cb)
+
+
+## 지연 효과를 일괄 실행한다. 실행 중 추가된 항목은 다음 flush에 처리된다(무한 재귀 차단).
+func flush_effects() -> void:
+	if _queue.is_empty():
+		return
+	var q := _queue
+	_queue = []
+	for cb in q:
+		var c: Callable = cb
+		if c.is_valid():
+			c.call()
+
+
+## 시너지 타이머: 순간이동 쿨 감소, 츠바이 T2 HP 40% 첫 진입 시 보호막 재부여.
+func tick_synergy(dt: float) -> void:
+	for k in _tp_cd.keys():
+		_tp_cd[k] = maxf(0.0, float(_tp_cd[k]) - dt)
+	for u in units:
+		if not SynergyEffects.is_live(u) or u.syn == null:
+			continue
+		if u.syn.theme(Enums.ThemeTag.ZWEI) < 2:
+			continue
+		var key: int = u.get_instance_id()
+		if _zwei_done.has(key):
+			continue
+		if float(u.hp) / maxf(float(u.max_hp), 0.001) < SynergyEffects.ZWEI_REGRANT_HP:
+			_zwei_done[key] = true
+			u.add_shield(float(u.max_hp) * ZWEI_REGRANT_RATIO, SynergyEffects.OPENING_SHIELD_DUR)
 
 
 func _check_end() -> void:
@@ -301,7 +380,7 @@ func _emit_result(player_won: bool) -> void:
 
 # ---------- 유닛 콜백 / 조회 ----------
 
-## 가장 가까운 적(체비셰프 거리, 동률이면 유클리드). 없으면 null.
+## 가장 가까운 적(체비셰프 거리, 동률이면 유클리드). 츠바이 도발이 걸리면 츠바이 유닛을 우선한다.
 func find_nearest_enemy(from_unit: Unit) -> Unit:
 	var best: Unit = null
 	var best_d := 999
@@ -315,10 +394,32 @@ func find_nearest_enemy(from_unit: Unit) -> Unit:
 			best_d = d
 			best_e = e
 			best = u
+	var taunt := _zwei_taunt(from_unit, best_d)
+	if taunt != null:
+		return taunt
 	return best
 
 
-func on_unit_died(dead: Unit, killer: Variant, bleeding: bool) -> void:
+## 츠바이 도발: 거리 2 이내의 츠바이(T1+) 적은, 가장 가까운 적과 거리 차 1 이하이면 우선 타겟이 된다.
+func _zwei_taunt(from_unit: Unit, best_d: int) -> Unit:
+	var pick: Unit = null
+	var pick_d := 999
+	for u in units:
+		if not SynergyEffects.is_live(u) or u.team == from_unit.team:
+			continue
+		if int(u.data.theme_tag) != Enums.ThemeTag.ZWEI or u.syn == null or u.syn.theme(Enums.ThemeTag.ZWEI) < 1:
+			continue
+		var d := BoardGrid.chebyshev(from_unit.cell, u.cell)
+		if d > 2 or d > best_d + 1:
+			continue
+		if d < pick_d:
+			pick_d = d
+			pick = u
+	return pick
+
+
+## 사망 훅(WP-B Unit.die가 status.snapshot()을 넘긴다). snap = {kw: {"p","c","scale"}}.
+func on_unit_died(dead: Unit, killer: Variant, snap: Dictionary) -> void:
 	units.erase(dead)
 	if grid != null:
 		grid.vacate(dead.cell, dead)
@@ -328,8 +429,7 @@ func on_unit_died(dead: Unit, killer: Variant, bleeding: bool) -> void:
 			u.add_sp(-10)
 	if killer != null and is_instance_valid(killer) and killer.alive:
 		killer.add_sp(10)
-		if bleeding and killer.bleed_kill_mana > 0:
-			add_team_mana(killer.team, float(killer.bleed_kill_mana))
+	SynergyEffects.on_unit_died(self, dead, killer, snap)
 	EventBus.unit_died.emit(dead)
 
 
@@ -363,6 +463,81 @@ func heal_lowest_ally(team: int, amount: float) -> void:
 			best = u
 	if best != null and amount > 0.0:
 		best.hp = minf(best.max_hp, best.hp + amount)
+
+
+## 살아있는 유닛 중 cell에서 체비셰프 r 이내. team < 0이면 양 팀 모두. (자기 칸 포함)
+func units_in_radius(cell: Vector2i, r: int, team: int) -> Array:
+	var out: Array = []
+	for u in units:
+		if not SynergyEffects.is_live(u):
+			continue
+		if team >= 0 and int(u.team) != team:
+			continue
+		if BoardGrid.chebyshev(u.cell, cell) <= r:
+			out.append(u)
+	return out
+
+
+## W사 T2: 적 후열(아군 기준 가장 먼 적, 같으면 먼저 찾은 쪽)의 인접 빈 칸(적 진영)으로 u를 순간이동한다.
+## 유닛당 TELEPORT_COOLDOWN 쿨. 성공하면 true.
+func teleport_to_backline(u) -> bool:
+	if not SynergyEffects.is_live(u) or grid == null:
+		return false
+	var key: int = u.get_instance_id()
+	if float(_tp_cd.get(key, 0.0)) > 0.0:
+		return false
+	if u.get("state") == &"clash":
+		return false
+	var mine := int(u.team)
+	var enemy_team := 1 - mine
+	var back = null
+	for e in units:
+		if not SynergyEffects.is_live(e) or int(e.team) != enemy_team:
+			continue
+		if back == null:
+			back = e
+		elif (mine == 0 and e.cell.x > back.cell.x) or (mine == 1 and e.cell.x < back.cell.x):
+			back = e
+	if back == null:
+		return false
+	var best := Vector2i(-1, -1)
+	var best_d := 99
+	var best_e := INF
+	for d in BoardGrid.NEIGHBORS:
+		var c: Vector2i = back.cell + d
+		if not grid.in_bounds(c) or not BoardGrid.team_zone_ok(c, enemy_team) or not grid.can_stop(c, u):
+			continue
+		var dd := BoardGrid.chebyshev(c, u.cell)
+		var ee := Vector2(c).distance_to(Vector2(u.cell))
+		if dd < best_d or (dd == best_d and ee < best_e):
+			best_d = dd
+			best_e = ee
+			best = c
+	if best.x < 0:
+		return false
+	u.step_to(best)
+	if u.has_method("snap_to_cell"):
+		u.snap_to_cell()
+	_tp_cd[key] = TELEPORT_COOLDOWN
+	return true
+
+
+## 팀별 누적 피해 보고. {team: {"direct": f, kw(int): f, ...}}. 사망 유닛의 기록도 포함한다.
+func damage_report() -> Dictionary:
+	var out: Dictionary = {0: {"direct": 0.0}, 1: {"direct": 0.0}}
+	for u in all_units:
+		if not is_instance_valid(u):
+			continue
+		var d = u.get("dealt")
+		if not (d is Dictionary):
+			continue
+		var t := int(u.team)
+		if not out.has(t):
+			out[t] = {"direct": 0.0}
+		var row: Dictionary = out[t]
+		for k in d:
+			row[k] = float(row.get(k, 0.0)) + float(d[k])
+	return out
 
 
 ## 데미지 팝업. 같은 자리에 쌓이지 않도록 위치를 무작위로 흩고, 각자 다른 속도로 떠오른다.
