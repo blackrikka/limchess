@@ -9,7 +9,8 @@ extends Node
 const STEP := 1.0 / 30.0
 const MAX_TICKS := 2400
 const SEEDS_DEFAULT := 100
-const S0_SEEDS_RETRY := 300
+## S6/S7은 기본 시드 수를 줄인다(--seeds=N을 주면 N을 그대로 쓴다). 전체 실행 시간 약 3~4분 목표.
+const S67_SEEDS_DEFAULT := 40
 const KW_NAMES := {1: "BURN", 2: "BLEED", 3: "TREMOR", 4: "RUPTURE", 5: "SINKING", 6: "POISE", 7: "CHARGE"}
 
 ## 4v4 고정 배치 (§9.1). 아군은 x 0..3, 적은 x 4..7 구역.
@@ -32,6 +33,7 @@ const S7_MOBS: Array = ["monster_thug", "monster_hound", "boss_nchromer"]
 var _passes := 0
 var _fails := 0
 var _seeds := SEEDS_DEFAULT
+var _seeds_explicit := false
 var _rows: Array = []
 ## 진단용: --interleave 이면 전투 시작 직후 board.units를 양 팀 교차 순서로 재배열한다(기본은 생성 순서, 팀 0 우선).
 var _interleave := false
@@ -127,6 +129,11 @@ func _want(id: String) -> bool:
 	return _only.is_empty() or _only.has(id)
 
 
+## S6/S7 시드 수: --seeds=N을 명시했으면 N, 아니면 S67_SEEDS_DEFAULT.
+func _seeds_s67() -> int:
+	return _seeds if _seeds_explicit else S67_SEEDS_DEFAULT
+
+
 func check(cond: bool, msg: String) -> void:
 	if cond:
 		_passes += 1
@@ -141,13 +148,14 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--seeds="):
 			_seeds = maxi(10, int(a.substr(8)))
+			_seeds_explicit = true
 		elif a == "--interleave":
 			_interleave = true
 		elif a.begins_with("--only="):
 			_only = Array(a.substr(7).split(","))
 		elif a == "--ablate":
 			_ablate = true
-	print("== keyword duel start (seeds per scenario %d, step 1/30s, max %d ticks)" % [_seeds, MAX_TICKS])
+	print("== keyword duel start (seeds per scenario %d, S6/S7 %d, step 1/30s, max %d ticks)" % [_seeds, _seeds_s67(), MAX_TICKS])
 	_check_determinism()
 	if _want("S0"):
 		_s0_mirror()
@@ -379,11 +387,6 @@ func _s0_mirror() -> void:
 	var n := _seeds
 	var agg := sweep(REF_W, REF_W, mods_off(), n)
 	var wr := _rate(agg)
-	if wr < 40.0 or wr > 60.0:
-		print("  note  REF win %.1f%% outside 40~60, rerunning with %d seeds" % [wr, S0_SEEDS_RETRY])
-		n = S0_SEEDS_RETRY
-		agg = sweep(REF_W, REF_W, mods_off(), n)
-		wr = _rate(agg)
 	check(wr >= 40.0 and wr <= 60.0, "S0 win rate %.1f%% in 40~60%% (n=%d)" % [wr, n])
 	var mt := _mean_t(agg)
 	check(mt >= 25.0 and mt <= 40.0, "S0 mean battle time %.1fs in 25~40s" % mt)
@@ -464,27 +467,27 @@ func _s5_three_star() -> void:
 func _s6_dense_burn() -> void:
 	print("[S6 악용: 화상 T3 강제 + 밀집 적 8명]")
 	var mods := {"synergy_force": {0: {"kw": {Enums.Keyword.BURN: 3}}, 1: "none"}}
-	var agg := sweep(REF_B, S6_MOBS, mods, _seeds, 1, 1, ALLY_CELLS, DENSE_CELLS, "", Enums.Keyword.BURN, 3)
+	var agg := sweep(REF_B, S6_MOBS, mods, _seeds_s67(), 1, 1, ALLY_CELLS, DENSE_CELLS, "", Enums.Keyword.BURN, 3)
 	check(int(agg["unfinished"]) == 0, "S6 no errors, every duel finished (unfinished %d)" % int(agg["unfinished"]))
 	check(int(agg["timeouts"]) == 0, "S6 every battle ends within 60s (timeouts %d)" % int(agg["timeouts"]))
 	check(int(agg["explosions"]) <= int(agg["deaths"]), "S6 burn explosions %d <= deaths %d" % [int(agg["explosions"]), int(agg["deaths"])])
 	print("  info  S6 burn explosions %d over %d deaths (%.2f per death)" % [
 		int(agg["explosions"]), int(agg["deaths"]), float(agg["explosions"]) / maxf(1.0, float(agg["deaths"]))])
-	_add_row("S6", "화상 T3 강제 vs 밀집 8 (잿불 연쇄)", _seeds, agg, {})
+	_add_row("S6", "화상 T3 강제 vs 밀집 8 (잿불 연쇄)", _seeds_s67(), agg, {})
 
 
 # ---------------------------------------------------------------- S7 보스
 
 func _s7_boss() -> void:
 	print("[S7 보스: 화상4 ★2 vs boss_nchromer + 졸개 2]")
-	var agg := sweep(REF_B, S7_MOBS, mods_on(), _seeds, 2, 1, ALLY_CELLS, BOSS_CELLS, "boss_nchromer")
+	var agg := sweep(REF_B, S7_MOBS, mods_on(), _seeds_s67(), 2, 1, ALLY_CELLS, BOSS_CELLS, "boss_nchromer")
 	var total := float(agg["boss_total"])
 	var share := 100.0 * float(agg["boss_status"]) / maxf(1.0, total)
 	check(share <= 30.0, "S7 status share of boss damage %.1f%% <= 30%% (boss dmg %.0f)" % [share, total])
 	check(int(agg["unfinished"]) == 0, "S7 every duel finished (unfinished %d)" % int(agg["unfinished"]))
 	print("  info  S7 boss win %.1f%%, timeouts %d/%d, mean t %.1fs" % [
 		_rate(agg), int(agg["timeouts"]), int(agg["n"]), _mean_t(agg)])
-	_add_row("S7", "화상4 ★2 vs boss (켬)", _seeds, agg, {})
+	_add_row("S7", "화상4 ★2 vs boss (켬)", _seeds_s67(), agg, {})
 
 
 # ---------------------------------------------------------------- S3 분해 (진단)

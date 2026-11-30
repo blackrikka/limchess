@@ -8,6 +8,9 @@ signal battle_finished(player_won: bool)
 
 const TIMEOUT := 60.0
 const RESULT_DELAY := 1.6
+## 승패 배너 띠: 보드(y≈138 이후) 위쪽, ALLY/ENEMY 라벨과 겹치지 않는 상단 영역.
+const BANNER_Y := 70.0
+const BANNER_H := 40.0
 ## 팝업 연출(실시간 초 기준, 배속과 무관): 수명, 같은 유닛 세로 간격(최소), 가로 흔들림(±),
 ## 수명 동안 추가로 떠오르는 거리, 같은 키워드·같은 유닛 병합 창, 유닛당 동시 표시 상한, 보드 전체 상한.
 const POPUP_LIFE := 1.0
@@ -17,6 +20,10 @@ const POPUP_RISE := 14.0
 const POPUP_MERGE_WINDOW := 0.25
 const POPUP_CAP := 5
 const POPUP_MAX_TOTAL := 90
+## 3배속 이상(speed_scale >= 2)에서는 전투 이벤트가 3배 빨리 쌓이므로 밀도를 줄인다: 레인 간격, 유닛당 상한, 수명(×0.75).
+const POPUP_LANE_FAST := 14.0
+const POPUP_CAP_FAST := 4
+const POPUP_LIFE_FAST := 0.75
 ## 같은 열(x) 유닛의 팝업 기준점을 찾을 때 쓰는 허용 범위(유닛 위쪽 px).
 const POPUP_LEGACY_RANGE := Vector2(-120.0, 0.0)
 ## 1/2/3 키 → 배속.
@@ -54,6 +61,7 @@ var _pop_seq := 0
 var _ui: CanvasLayer = null
 var _time_label: Label = null
 var _banner: Label = null
+var _banner_strip: ColorRect = null
 var _speed_buttons: Array = []
 ## step 끝에 일괄 실행되는 지연 효과(Callable). 실행 중 추가된 것은 다음 step에 처리된다.
 var _queue: Array = []
@@ -61,6 +69,8 @@ var _queue: Array = []
 var _tp_cd: Dictionary = {}
 ## 츠바이 T2 재부여를 이미 쓴 유닛: instance_id → true.
 var _zwei_done: Dictionary = {}
+## 틱 순서 셔플 전용 RNG(start()에서 시드 설정).
+var _order_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -82,6 +92,8 @@ func _exit_tree() -> void:
 func start(player_setup: Array, enemy_setup: Array, modifiers_in: Dictionary) -> void:
 	_ensure_ready()
 	_clear_units()
+	_banner.visible = false
+	_banner_strip.visible = false
 	modifiers = modifiers_in.duplicate()
 	grid = BoardGrid.new()
 	grid.setup(Vector2.ZERO)
@@ -93,6 +105,7 @@ func start(player_setup: Array, enemy_setup: Array, modifiers_in: Dictionary) ->
 			u.add_sp(start_sp)
 	SynergyEffects.apply_battle_start(units, modifiers)
 	_bind_events()
+	_order_rng.seed = randi()
 	elapsed = 0.0
 	_finished = false
 	paused = false
@@ -139,11 +152,22 @@ func _build_ui() -> void:
 		bar.add_child(btn)
 		_speed_buttons.append(btn)
 
+	# 승패 배너는 상단 띠(반투명 바탕)에 그려 보드 위의 아군 유닛을 가리지 않는다.
+	_banner_strip = ColorRect.new()
+	_banner_strip.color = Color(0.0, 0.0, 0.0, 0.6)
+	_banner_strip.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_banner_strip.offset_top = BANNER_Y
+	_banner_strip.offset_bottom = BANNER_Y + BANNER_H
+	_banner_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner_strip.visible = false
+	_ui.add_child(_banner_strip)
 	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	center.offset_top = BANNER_Y
+	center.offset_bottom = BANNER_Y + BANNER_H
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.add_child(center)
-	_banner = LimbusTheme.make_label("", 64, LimbusTheme.GOLD)
+	_banner = LimbusTheme.make_label("", 32, LimbusTheme.GOLD)
 	_banner.visible = false
 	center.add_child(_banner)
 	_refresh_speed_buttons()
@@ -301,7 +325,7 @@ func step(delta: float) -> void:
 	else:
 		var dt := delta * speed_scale
 		elapsed += dt
-		for u in units.duplicate():
+		for u in _tick_order():
 			if clash != null and clash.active:
 				break
 			if is_instance_valid(u) and u.alive:
@@ -311,6 +335,18 @@ func step(delta: float) -> void:
 		_check_end()
 	if tick_hook.is_valid():
 		tick_hook.call()
+
+
+## 이번 스텝의 틱 순서. 매 스텝 무작위로 섞어 같은 틱의 동시 공격에서 한 팀이 늘 먼저 맞히는 편향을 없앤다.
+## 시드는 start()에서 전역 RNG로 한 번 뽑으므로 seed()로 고정된 하네스에서는 결정적이다.
+func _tick_order() -> Array:
+	var order: Array = units.duplicate()
+	for i in range(order.size() - 1, 0, -1):
+		var j := _order_rng.randi_range(0, i)
+		var tmp = order[i]
+		order[i] = order[j]
+		order[j] = tmp
+	return order
 
 
 ## 지연 효과 큐에 넣는다. 다음 flush_effects()(= step 끝)에 실행된다.
@@ -389,6 +425,7 @@ func _finish(player_won: bool) -> void:
 	_banner.text = "승리 / VICTORY" if player_won else "패배 / DEFEAT"
 	_banner.add_theme_color_override("font_color", LimbusTheme.GOLD if player_won else LimbusTheme.CRIMSON)
 	_banner.visible = true
+	_banner_strip.visible = true
 	get_tree().create_timer(RESULT_DELAY, true, false, true).timeout.connect(_emit_result.bind(player_won))
 
 
@@ -605,13 +642,30 @@ func popup_unit(unit: Node2D, rel: Vector2, prefix: String, value: int, color: C
 		"jx": randf_range(-POPUP_JITTER, POPUP_JITTER),
 		"lift": 0.0,
 		"age": 0.0,
-		"end": POPUP_LIFE,
+		"end": _popup_life(),
 		"pulse": 0.0,
 		"hit": _pop_clock,
 		"seq": _pop_seq,
 	})
 	if _popups.size() > POPUP_MAX_TOTAL:
 		_popups.remove_at(0)
+
+
+## 배속 의존 팝업 상수 접근자. speed_scale < 2 이면 1x 값(POPUP_LIFE / POPUP_LANE / POPUP_CAP)을 그대로 쓴다.
+func _popup_fast() -> bool:
+	return speed_scale >= 2.0
+
+
+func _popup_life() -> float:
+	return POPUP_LIFE_FAST if _popup_fast() else POPUP_LIFE
+
+
+func _popup_lane() -> float:
+	return POPUP_LANE_FAST if _popup_fast() else POPUP_LANE
+
+
+func _popup_cap() -> int:
+	return POPUP_CAP_FAST if _popup_fast() else POPUP_CAP
 
 
 ## 팝업 기준점(popup 호환)에 해당하는 유닛: 같은 열(|dx|<2)이고 기준점이 유닛 위쪽 범위 안인 유닛 중 가장 아래 것.
@@ -658,8 +712,8 @@ func _update_popups(delta: float) -> void:
 		g.sort_custom(func(a, b): return int(a["seq"]) > int(b["seq"]))
 		for i in range(g.size()):
 			var p: Dictionary = g[i]
-			p["lift"] = -POPUP_LANE * float(i)
-			if i >= POPUP_CAP:
+			p["lift"] = -_popup_lane() * float(i)
+			if i >= _popup_cap():
 				p["end"] = minf(float(p["end"]), float(p["age"]) + 0.2)
 	if _pop_view != null:
 		_pop_view.queue_redraw()
