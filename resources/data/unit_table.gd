@@ -85,19 +85,19 @@ static func build_enemy_gregors(skills: Dictionary) -> Array[UnitData]:
 	var normal_color := Color(0.42, 0.38, 0.34)
 	var elite_color := Color(0.55, 0.12, 0.10)
 	# 일반 (코스트 1: 480/48, 코스트 2: 700/55 — 사냥개·폭력배 수준)
-	out.append(_make("monster_g_chief_gregor", "G사 일등대리 그레고르", -1, 1, Enums.ThemeTag.NONE, [], 480, 48, 1, 1.6,
+	out.append(_make("monster_g_chief_gregor", "G사 일등대리 그레고르", -1, 1, Enums.ThemeTag.NONE, [Enums.Keyword.RUPTURE], 480, 48, 1, 1.6,
 		normal_color, skills, "trait_monster_g_chief_gregor"))
-	out.append(_make("monster_ryogopa_assistant_gregor", "료.고.파. 조수 그레고르", -1, 1, Enums.ThemeTag.NONE, [], 480, 48, 1, 1.4,
+	out.append(_make("monster_ryogopa_assistant_gregor", "료.고.파. 조수 그레고르", -1, 1, Enums.ThemeTag.NONE, [Enums.Keyword.POISE], 480, 48, 1, 1.4,
 		normal_color, skills, "trait_monster_ryogopa_assistant_gregor"))
-	out.append(_make("monster_rose_spanner_fixer_gregor", "장미스패너 공방 해결사 그레고르", -1, 1, Enums.ThemeTag.NONE, [], 480, 48, 2, 1.0,
+	out.append(_make("monster_rose_spanner_fixer_gregor", "장미스패너 공방 해결사 그레고르", -1, 1, Enums.ThemeTag.NONE, [Enums.Keyword.CHARGE], 480, 48, 2, 1.0,
 		normal_color, skills, "trait_monster_rose_spanner_fixer_gregor"))
 	out.append(_make("monster_firefist_survivor_gregor", "불주먹 사무소 생존자 그레고르", -1, 2, Enums.ThemeTag.NONE,
 		[Enums.Keyword.BURN], 700, 55, 1, 1.2, normal_color, skills, "trait_monster_firefist_survivor_gregor"))
 	out.append(_make("monster_twin_hook_pirate_vice_gregor", "쌍갈고리 해적단 부선장 그레고르", -1, 2, Enums.ThemeTag.NONE,
 		[Enums.Keyword.BLEED], 700, 55, 1, 1.8, normal_color, skills, "trait_monster_twin_hook_pirate_vice_gregor"))
-	out.append(_make("monster_heukunhoe_vice_gregor", "흑운회 부조장 그레고르", -1, 2, Enums.ThemeTag.NONE, [], 700, 55, 1, 1.0,
+	out.append(_make("monster_heukunhoe_vice_gregor", "흑운회 부조장 그레고르", -1, 2, Enums.ThemeTag.NONE, [Enums.Keyword.BLEED], 700, 55, 1, 1.0,
 		normal_color, skills, "trait_monster_heukunhoe_vice_gregor"))
-	out.append(_make("monster_tarae_nest_b2f_gregor", "오트쿠튀르 르루주 B2F 타래둥지 그레고르", -1, 2, Enums.ThemeTag.NONE, [], 700, 55, 2, 1.0,
+	out.append(_make("monster_tarae_nest_b2f_gregor", "오트쿠튀르 르루주 B2F 타래둥지 그레고르", -1, 2, Enums.ThemeTag.NONE, [Enums.Keyword.SINKING], 700, 55, 2, 1.0,
 		normal_color, skills, "trait_monster_tarae_nest_b2f_gregor"))
 	# 엘리트 (코스트 3, 약 1.5배 스탯)
 	out.append(_make("monster_lce_ego_aedd_gregor", "LCE E.G.O AEDD 그레고르", -1, 3, Enums.ThemeTag.NONE,
