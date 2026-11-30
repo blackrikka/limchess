@@ -8,8 +8,7 @@ signal closed
 const REQ_LABELS: Dictionary = {
 	"BURN": "화상", "BLEED": "출혈", "TREMOR": "진동", "RUPTURE": "파열",
 	"SINKING": "침몰", "POISE": "평정", "CHARGE": "충전", "LCB": "LCB",
-	"LIU": "리우 협회", "LAMANCHALAND": "라 만차랜드", "WSHIP": "W사",
-	"GEOMGYE": "검계",
+	"THEME_LIU": "리우 협회", "THEME_LAMANCHALAND": "라 만차랜드", "THEME_WSHIP": "W사",
 }
 
 var _event_id: String = ""
