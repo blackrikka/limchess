@@ -27,6 +27,9 @@ static func build(floor_no: int, node_col: int, node_type: int) -> Array:
 	var count: int = clampi(2 + col / 2 + (floor_v - 1) / 2, 2, 8)
 	if node_type == Enums.NodeType.ELITE:
 		count = mini(count + 1, 8)
+	elif node_type == Enums.NodeType.BATTLE and col >= 3:
+		# 밸런스: 일반 전투가 너무 쉬워(봇 승률 ~97%) 중반 이후 적 1체 추가
+		count = mini(count + 1, 8)
 	cells.shuffle()
 	for i in range(count):
 		var star: int = _roll_star(col)
