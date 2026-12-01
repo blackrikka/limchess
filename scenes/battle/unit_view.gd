@@ -40,6 +40,8 @@ const FX_Z := 25                     ## 스파크 노드의 상대 z(같은 행 
 const SPARK_BIG_LIFE := 0.3          ## 대형 스파크 수명(전투 시간, CV-3 보정: 0.25~0.35 s)
 const SPARK_SMALL_LIFE := 0.25
 const SPARK_CAP := 12                ## 동시 스파크 상한(R2)
+const SPARK_WIN_STROKES := 12        ## 합 승리 라운드 획 수(일반 큰 스파크 8획보다 많다)
+const SPARK_WIN_LIFE := 0.42         ## 승리 스파크 수명(전투 시간)
 const CHEST_Y_FRAC := 0.55           ## 스파크 접촉점 높이(발 기준, 스킨 높이 비율): 가슴 높이
 ## 바라보기(facing): 상대 시각 x - 자기 시각 x 의 부호로 정한다(§facing_step). 데드존 안에서는 유지.
 const FACE_DEAD := 8.0               ## px: |dx| 이하이면 방향을 바꾸지 않는다
@@ -153,6 +155,7 @@ var sp_pulse := 0.0                 ## SP 링 맥동 잔여(전투 시간)
 var _engage_nudge := Vector2.ZERO   ## set_engage_offset의 nudge 인자(HUD 포함 전체 추종)
 var _lunge_body := Vector2.ZERO     ## 교환 돌진·접촉 밀림(몸 전체, HUD 포함 추종)
 var _kb_from := Vector2.ZERO        ## 넉백 직후 시각 잔여: 제자리에서 새 칸으로 미끄러지는 양
+var _sep := Vector2.ZERO            ## 몸 분리(시각 전용, VisualSeparation). BattleBoard가 틱 후 적용하고 다음 스텝 틱 전에 뺀다.
 var _kb_t := 0.0
 var _hud_rel_x := 0.0              ## HUD 앵커의 칸 기준 x. 칩 줄은 칸 기준 -60에 고정하려고 쓴다
 var _xc: Dictionary = {}           ## 현재 교환 연출 {t, dur, ev, peak, peak_t, dir}
@@ -585,25 +588,12 @@ func decide() -> StringName:
 		if mana >= max_mana:
 			return &"skill"
 		if atk_cd <= 0.0:
-			if _wants_pair(target):
+			# 짝짓기 대기는 EngageManager가 판정한다(상호 조준한 적과 쌍이 성립할 수 있으면 idle로 기다린다).
+			if eng != null and eng.has_method("should_wait_for_pair") and eng.should_wait_for_pair(self):
 				return &"idle"
 			return &"attack"
 		return &"idle"
 	return &"move"
-
-
-## 교전 짝짓기 대기(CLASH_V3 §1.2 조건 1: 공격 중인 유닛은 쌍에 들어가지 못한다). 상호 조준한 근접 적이 쌍이 없으면
-## 평타 대신 idle로 한 스텝 기다려 쌍 성립 기회를 준다. 스킨 유닛은 평타 길이가 쿨다운과 같아 idle 틈이 없어서 필요하다(실측).
-func _wants_pair(t: Unit) -> bool:
-	if board == null or t == null or not is_instance_valid(t) or t.target != self:
-		return false
-	var eng = board.get("engage")
-	if eng == null or not eng.has_method("pair_of"):
-		return false
-	if eng.pair_of(self) != null or eng.pair_of(t) != null:
-		return false
-	var d := BoardGrid.chebyshev(cell, t.cell)
-	return d >= 1 and d <= mini(attack_range, 2) and d <= int(t.attack_range)
 
 
 func target_valid() -> bool:
@@ -997,6 +987,19 @@ func contact_width() -> float:
 	return r.size.x if r.size.x > 0.0 else 0.0
 
 
+## 몸 분리 오프셋 적용(BattleBoard). 위치 = 칸 기준 위치 + _sep 이므로 논리 칸·이동 적분과 분리된다.
+func apply_sep(v: Vector2) -> void:
+	position += v - _sep
+	_sep = v
+
+
+## 틱 전에 몸 분리 오프셋을 뺀다(이동 적분·넉백이 칸 기준 위치에서 출발하도록).
+func clear_sep() -> void:
+	if _sep != Vector2.ZERO:
+		position -= _sep
+		_sep = Vector2.ZERO
+
+
 ## EngageManager가 매 스텝 부른다(쌍 복귀 중에는 배율 e가 실린 오프셋). 칸 데이터는 바꾸지 않는다.
 ## 해제 시 ZERO를 주면 칸 중심으로 돌아간다(EngageManager._finish_pair / cancel_all).
 func set_engage_offset(v: Vector2, nudge: Vector2 = Vector2.ZERO) -> void:
@@ -1016,7 +1019,7 @@ func _refresh_position(force: bool = false) -> void:
 		return   # 이동 중에는 MoveState가 위치를 쓴다
 	var kb := _kb_from * clampf(_kb_t / KB_TIME, 0.0, 1.0)
 	var extra := _engage_nudge + _lunge_body + kb
-	position = board.grid.cell_to_world(cell) + engage_offset + extra
+	position = board.grid.cell_to_world(cell) + engage_offset + extra + _sep
 	_hud_rel_x = ENGAGE_HUD_FOLLOW * engage_offset.x + extra.x
 	if _hud != null:
 		_hud.position = Vector2(_hud_rel_x - (engage_offset.x + extra.x), 0.0)
@@ -1222,21 +1225,27 @@ func _contact_local() -> Variant:
 
 ## 스파크 한 번 추가. big: 8줄(금·흰 교대) + 섬광 원반, 수명 SPARK_BIG_LIFE. small: 6줄, 수명 SPARK_SMALL_LIFE.
 ## 각도는 전 방향(360°)을 고르게 나눈 뒤 fx_rng가 살짝 흔든다(게임 RNG 미사용).
-func _add_spark(big: bool) -> void:
+func _add_spark(big: bool, win := false) -> void:
 	if _fx == null:
 		return
 	var p: Variant = _contact_local()
 	if p == null:
 		return
-	var n := 8 if big else 6
+	var n := SPARK_WIN_STROKES if win else (8 if big else 6)
 	var angs: Array = []
 	var phase := _spark_rng.randf_range(0.0, TAU)
 	for i in n:
 		angs.append(phase + TAU * float(i) / float(n) + _spark_rng.randf_range(-0.18, 0.18))
-	_sparks.append({"p": p, "age": 0.0, "life": SPARK_BIG_LIFE if big else SPARK_SMALL_LIFE, "big": big, "angs": angs})
+	var life := SPARK_WIN_LIFE if win else (SPARK_BIG_LIFE if big else SPARK_SMALL_LIFE)
+	_sparks.append({"p": p, "age": 0.0, "life": life, "big": big or win, "win": win, "angs": angs})
 	if _sparks.size() > SPARK_CAP:
 		_sparks.pop_front()
 	_fx.queue_redraw()
+
+
+## 합 승리 라운드: 밝고 큰 스파크 한 번(획 SPARK_WIN_STROKES, 섬광 강화). 스파크 목록은 SPARK_CAP으로 막는다.
+func win_burst() -> void:
+	_add_spark(true, true)
 
 
 ## 스파크 시간 진행. 수명을 넘긴 스파크는 제거한다(life는 전투 시간).
@@ -1263,13 +1272,24 @@ func _draw_fx() -> void:
 		var big: bool = s.big
 		var p: Vector2 = s.p
 		# 섬광 원반: 처음 밝고 빨리 줄어든다(접촉 순간이 가장 밝다).
+		var win: bool = bool(s.get("win", false))
 		var flash_k := clampf(1.0 - k * 2.5, 0.0, 1.0)
+		if win:
+			flash_k = clampf(1.0 - k * 1.6, 0.0, 1.0)   # 승리 섬광은 더 오래 남는다
 		if flash_k > 0.0:
 			var fr := lerpf(14.0, 6.0, k) if big else lerpf(8.0, 4.0, k)
-			_fx.draw_circle(p, fr, Color(1.0, 0.97, 0.8, 0.9 * flash_k))
+			var fa := 0.9
+			if win:
+				fr = lerpf(28.0, 10.0, k)
+				fa = 1.0
+			_fx.draw_circle(p, fr, Color(1.0, 0.97, 0.8, fa * flash_k))
 		var l0 := 10.0 if big else 6.0
 		var l1 := 40.0 if big else 22.0
 		var w := (3.0 if big else 2.0) * (1.0 - k) + 0.6
+		if win:
+			l0 = 14.0
+			l1 = 58.0
+			w = 4.0 * (1.0 - k) + 0.8
 		var angs: Array = s.angs
 		for i in angs.size():
 			var dir := Vector2(cos(float(angs[i])), sin(float(angs[i])))

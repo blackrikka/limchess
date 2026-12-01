@@ -262,7 +262,7 @@ func _t7_timeline_bounds_and_events() -> void:
 	var c = cm._start(parts[0][0], parts[1][0])
 	var n := (c.result.get("rounds", []) as Array).size()
 	check(c.dur <= 1.46 + 0.0001 and c.dur <= 2.0, "timeline <= 1.46 s and under 2.0 s watchdog (%.2f)" % c.dur)
-	check(is_equal_approx(c.dur, minf(1.46, 0.30 + float(n) * 0.16 + 0.20)), "duration = 300 + rounds x 160 + 200 ms (rounds %d)" % n)
+	check(is_equal_approx(c.dur, minf(1.46, 0.18 + float(n) * 0.16 + 0.20)), "duration = 180 (contact hold) + rounds x 160 + 200 ms (rounds %d)" % n)
 	_run_until_done(cm)
 	check(kinds.count("contact") == 1, "one contact event")
 	check(kinds.count("round") == n, "one round event per exchange (%d)" % n)

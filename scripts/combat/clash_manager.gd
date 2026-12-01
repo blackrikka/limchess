@@ -17,8 +17,8 @@ const UNIT_CD := 4.0
 const PAIR_CD := 8.0
 const MIN_REMAIN := 2.0
 ## 연출 타임라인(전투 시간 초, FORMAT §4.4): 접근 0~0.18, 접촉 ~0.30, 교환마다 0.16, 여운 0.20, 상한 1.46.
-const APPROACH_END := 0.18
-const CONTACT_END := 0.30
+const APPROACH_END := 0.06      ## 접촉 홀드 시작(히트스톱 포함). 쌍은 이미 접촉 위치라 접근 연출이 없다.
+const CONTACT_END := 0.18       ## 접촉 홀드 0.12 s 뒤 첫 교환
 const EXCHANGE_DUR := 0.16
 const TAIL := 0.20
 const MAX_DUR := 1.46
@@ -158,8 +158,10 @@ func _start(a: Unit, b: Unit) -> Clash:
 	var n := (c.result.get("rounds", []) as Array).size()
 	c.dur = minf(MAX_DUR, CONTACT_END + float(n) * EXCHANGE_DUR + TAIL)
 	_clashes.append(c)
-	_enter(a)
-	_enter(b)
+	# 두 유닛이 같은 교전 쌍이면 쌍을 풀지 않고 접촉 위치 그대로 유지한다(뒤로 물러남 없음, CLASH_V3 §2.6).
+	var held := _hold_pair(a, b)
+	_enter(a, held)
+	_enter(b, held)
 	EventBus.clash_started.emit(a, b)
 	return c
 
@@ -288,10 +290,17 @@ func _show(c: Clash) -> void:
 		c.shown += 1
 
 
-func _enter(u: Unit) -> void:
-	_disengage(u, &"heavy_start")
+func _enter(u: Unit, held: bool) -> void:
+	if not held:
+		_disengage(u, &"heavy_start")
 	u.machine.change(&"clash")
 	u.end_passing()
+
+
+## 두 유닛이 같은 교전 쌍이면 EngageManager가 쌍을 접촉 상태로 붙잡는다(교환 취소, 해제 없음).
+func _hold_pair(a: Unit, b: Unit) -> bool:
+	var eng = board.get("engage") if board != null else null
+	return eng != null and eng.has_method("hold_pair") and eng.hold_pair(a, b)
 
 
 ## 교전 중인 유닛이 중합에 들어가면 교전 쌍을 푼다(CLASH_V3 §2.6, CV-3). board.engage가 없으면 무시.

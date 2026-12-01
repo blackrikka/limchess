@@ -62,6 +62,7 @@
 | # | 조건 (u = 신청자, v = 상대) |
 |---|---|
 | 1 | u, v 생존 · 적대 · 둘 다 교전 없음 · `is_passing() == false` · 상태 ∈ {`idle`, `engage`} (진행 중인 `attack`/`skill`/`move`/`stagger`/`clash`는 끝날 때까지 대기) |
+| 1' | (폴리시) 쿨다운이 끝난 평타 대기 유닛은 `EngageManager.should_wait_for_pair(u)`가 판정: 상호 조준한 근접 적이 쌍이 없고 쌍이 성립할 수 있으면 평타 대신 `idle`로 기다린다. 평타 경계(공격 끝 → idle)에서 양쪽이 idle이 되면 다음 스텝 짝짓기. 1v1 실스킨(liu_gregor vs monster_g_chief_gregor) 쌍 성립 1.72 s → 2.17 s (≤ 3 s). `Unit.decide()`는 이 판정만 묻는다 |
 | 2 | `u.target == v` 이고 `d = chebyshev(u.cell, v.cell) ≤ min(u.attack_range, 2)` 그리고 `d ≤ v.attack_range` |
 | 3 | 상호 조준: `v.target == u` **또는 도전 수락** — v의 현재 타겟이 v 사거리 밖이거나 무효이거나, v가 그 타겟과 교전 중이 아니면서 u가 v를 노린다 → `v.target = u` (츠바이 도발 대상은 예외: 도발이 우선) |
 | 4 | 두 유닛 모두 `untargetable_t <= 0`(TA-5 도입 후), 경직 아님 |
@@ -91,6 +92,9 @@
 원거리 유닛이 근접 적과 인접(d=1)하면 MELEE 교전으로 "근접 패링"한다. 사거리 1 유닛이 원거리 적에게 접근 중이면 교전 없음(현행 `MoveState`).
 
 ### 1.5 시각 위치 (접촉 오프셋)
+
+> 폴리시(몸 분리, `VisualSeparation`): 비파트너 두 유닛의 몸 중심이 56 px보다 가까우면 쌍에 들지 않은 쪽이 밀린다(둘 다 쌍 없으면 절반씩, 상한 28 px). 시각 전용이며 칸·이동 적분에는 들어가지 않는다. 4v4 20시드 × 20 s 측정: 비파트너 간격 ≥ 40 px인 스텝 98.87%, 최악 0.9 px(교차 통과 중 두 유닛, 잔여 위반).
+
 
 `EngageRules.contact_offsets(cell_a, cell_b, kind) -> [Vector2, Vector2]`
 
@@ -214,7 +218,7 @@
 | 경우 | 처리 |
 |---|---|
 | 교전 중 a 마나 100% | `decide()` → `skill`. 쌍 busy. `SkillState`가 `skill_cast_requested(a, b)` 방출 |
-| b 마나 ≥ 75%(합 창) + FORMAT §4.2 조건 2,5~8 충족 | **HEAVY CLASH**: `ClashManager`(재작성)가 `ClashResolver`로 스킬 코인 결투(교환당 남은 코인 전부 토스, 진 쪽 코인 1개 상실, FORMAT §4.3). 승자 남은 코인으로 스킬 적중(배율 1.0, 충전은 승자만 소모), 패자 스킬 취소·마나 35%·넉백 → 교전 해제 |
+| b 마나 ≥ 75%(합 창) + FORMAT §4.2 조건 2,5~8 충족 | **HEAVY CLASH**: `ClashManager`(재작성)가 `ClashResolver`로 스킬 코인 결투(교환당 남은 코인 전부 토스, 진 쪽 코인 1개 상실, FORMAT §4.3). 같은 교전 쌍이면 쌍을 풀지 않고 접촉 위치에서 붙잡는다(뒤로 물러남 없음, 진행 중 교환 취소, 교환 미예약). 접촉 홀드 0.12 s(히트스톱 0.06 s) 뒤 교환. 승자 남은 코인으로 스킬 적중(배율 1.0, 충전은 승자만 소모), 패자 스킬 취소·마나 35%·넉백 → 쌍 해제(`heavy_loss`, 재성립 쿨다운 0.6 s) |
 | b가 합 창 밖 | **SKILL_AR**: a 스킬 그대로 적중, b는 수비 반응(§5.1). b 토큰은 쌓임 |
 | 비교전 시전(원거리 등) | FORMAT §4.2 그대로(조건 4: `b.target == a` 또는 사거리 내) |
 | 전역 연출 | 없음(`Engine.time_scale` 사용 금지, 전장 계속 진행). 동시 중합 최대 2 |

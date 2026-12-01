@@ -131,6 +131,16 @@ func pair_of(u: Variant):
 	return null
 
 
+## 중합 시작: 두 유닛이 같은 쌍이면 쌍을 유지한 채 진행 중 교환을 취소한다(해제·복귀 없음). 쌍이 살아 있으면 true.
+func hold_pair(a: Variant, b: Variant) -> bool:
+	var p = pair_of(a)
+	if p == null or bool(p.returning) or pair_of(b) != p:
+		return false
+	p.ex = {}
+	p.gap = 0.0
+	return true
+
+
 ## 외부(CV-4 중합 패배 등)가 쌍을 풀 때 쓴다. reason 예: &"heavy_loss", &"untargetable".
 func dissolve(u: Variant, reason: StringName) -> void:
 	var p = pair_of(u)
@@ -301,6 +311,9 @@ func _drive(p, dt: float) -> void:
 	p.vis = minf(1.0, float(p.vis) + dt / EngageRules.ENGAGE_IN)
 	var a = p.a
 	var b = p.b
+	# 중합 진행 중(clash 상태)에는 쌍이 교환을 시작하지 않는다. 쌍은 접촉 위치에서 붙잡혀 있다.
+	if a.state == &"clash" or b.state == &"clash":
+		return
 	for x in [a, b]:
 		# 교전 중 idle은 engage로 되돌린다(decide 우회: 교전 유닛은 스스로 목표를 바꾸지 않는다).
 		if x.state == &"idle":
@@ -485,6 +498,8 @@ func _clash_resolve(p) -> void:
 		var w_left := left_a if a_wins else left_b
 		var n_orig := maxi(1, int(w.basic_skill().coin_count))
 		_add_clash_sp(w, EngageRules.sp_gain_light(w_sp, &"win", _sinking(w)), LimbusTheme.GOLD)
+		if w.has_method("win_burst") and _alive(w):
+			w.win_burst()   # 승리 합 라운드: 밝고 큰 스파크 한 번(획 12개, 상한 SPARK_CAP)
 		_add_clash_sp(l, EngageRules.sp_gain_light(l_sp, &"lose", _sinking(l)), LimbusTheme.GOLD.darkened(0.4))
 		# 진 쪽의 3회째 평타는 다음 착탄 평타로 이월(진동 T1, §3.3 row 7)
 		if _tremor_ready(l) and int(l.basic_hits) % 3 == 0:
@@ -650,8 +665,26 @@ func _anim(x, kind: StringName, phase: StringName, dur: float) -> void:
 
 # ---------------------------------------------------------------- 공용 보조
 
+## 짝짓기 자격(CLASH_V3 §1.2 조건 1): 대기(idle) 상태이고 쌍이 없어야 한다. 평타 도중에는 끊지 않는다.
 func _eligible(x) -> bool:
 	return _alive(x) and not bool(x.is_passing()) and x.state == &"idle" and pair_of(x) == null
+
+
+## 짝짓기 대기 판정(Unit.decide가 쿨다운이 끝났을 때 묻는다). 상호 조준한 근접 적이 쌍이 없고 쌍이 성립할 수 있으면
+## 평타 대신 idle로 기다린다. 평타 경계(공격 끝 → idle)에서 양쪽이 idle이 되면 다음 스텝 _form_pairs가 쌍을 만든다.
+## 스킨 유닛은 평타 길이가 쿨다운과 같아 idle 틈이 없으므로 이 대기가 필요하다(실측: 1v1 쌍 성립 1.72 s → 대기 없이는 끝나지 않음).
+func should_wait_for_pair(u) -> bool:
+	if not enabled or not _alive(u) or pair_of(u) != null:
+		return false
+	var v = u.target
+	if not _alive(v) or v.team == u.team or pair_of(v) != null or v.target != u:
+		return false
+	if not (v.state in [&"idle", &"attack"]):
+		return false
+	var d := BoardGrid.chebyshev(u.cell, v.cell)
+	if d < 1 or d > mini(int(u.attack_range), 2) or d > int(v.attack_range):
+		return false
+	return EngageRules.engage_kind(u.cell, v.cell) != &""
 
 
 func _alive(x) -> bool:

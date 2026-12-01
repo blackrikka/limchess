@@ -46,6 +46,7 @@ var result_won := false
 var clash: ClashManager = null
 ## 교전 관리자(CV-2): 쌍 짝짓기·교환 스케줄러. modifiers["engage_off"]면 쌍을 만들지 않는다(v2 기준선).
 var engage: EngageManager = null
+var _sep_state: Dictionary = {}   ## instance_id -> 몸 분리 시각 오프셋(VisualSeparation 목표를 따라간 값)
 ## 디버그 훅: step()이 한 틱을 끝낼 때마다 호출된다(인자 없음). 불변식 검사용.
 var tick_hook: Callable = Callable()
 
@@ -112,6 +113,7 @@ func start(player_setup: Array, enemy_setup: Array, modifiers_in: Dictionary) ->
 	# 전투 시드 1회 추출(틱 순서 셔플과 교전 RNG가 함께 쓴다). 기존 _order_rng 시드 소비 순서와 같다.
 	var board_seed := randi()
 	_order_rng.seed = board_seed
+	_sep_state.clear()
 	engage.setup(self, hash([board_seed, 0xC1A5]))
 	elapsed = 0.0
 	_finished = false
@@ -326,12 +328,47 @@ func _update_shake(delta: float) -> void:
 
 ## 전투 한 틱. delta는 실시간 델타(_process가 넘기는 값, 헤드리스 하네스는 직접 넘긴다). 배속은 speed_scale로 곱한다.
 ## 헤드리스 봇/스모크 테스트는 이 함수를 직접 호출해 프레임 대기 없이 전투를 진행한다.
+## 비파트너 몸 분리(시각 전용, VisualSeparation). 목표는 칸 기준 위치로 계산하고 SMOOTH 속도로 따라간다.
+func _separate_units(dt: float) -> void:
+	var live: Array = []
+	for u in units:
+		if is_instance_valid(u) and u.alive:
+			live.append(u)
+	var pos: Array = []
+	var paired: Array = []
+	var partner: Array = []
+	for u in live:
+		pos.append(u.position)
+		var p = engage.pair_of(u) if engage != null else null
+		paired.append(p != null)
+		partner.append(-1)
+	for i in live.size():
+		var p = engage.pair_of(live[i]) if engage != null else null
+		if p == null:
+			continue
+		var o = p.other(live[i])
+		for j in live.size():
+			if live[j] == o:
+				partner[i] = j
+	var tg: Array = VisualSeparation.targets(pos, paired, partner)
+	var k := 1.0 - exp(-VisualSeparation.SMOOTH * maxf(0.0, dt))
+	for i in live.size():
+		var iid: int = live[i].get_instance_id()
+		var cur: Vector2 = _sep_state.get(iid, Vector2.ZERO)
+		var nxt: Vector2 = cur.lerp(tg[i], k)
+		_sep_state[iid] = nxt
+		live[i].apply_sep(nxt)
+
+
 func step(delta: float) -> void:
 	if not running or paused:
 		return
 	# 합(Clash)은 비차단이다(CV-4): 전장 틱을 멈추지 않는다. 교전(CV-2)은 유닛 tick 이전에 쌍을 구동한다.
 	var dt := delta * speed_scale
 	elapsed += dt
+	for u0 in units:
+		if is_instance_valid(u0):
+			u0.clear_sep()   # 몸 분리 오프셋은 칸 기준 위치에서 이동·교전을 계산하도록 먼저 뺀다
 	if clash != null:
 		clash.process(dt)
 	if engage != null:
@@ -341,6 +378,7 @@ func step(delta: float) -> void:
 			u.tick(dt)
 	if engage != null:
 		engage.refresh_facing()
+	_separate_units(dt)
 	flush_effects()
 	tick_synergy(dt)
 	_check_end()

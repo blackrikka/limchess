@@ -38,7 +38,6 @@ func enter() -> void:
 func exit() -> void:
 	unit.lunge = 0.0
 
-
 func update(delta: float) -> void:
 	if not unit.alive:
 		return
