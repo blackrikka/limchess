@@ -702,9 +702,9 @@ func _set_skin_override(persona: String) -> void:
 		SpriteLibrary._skins[Unit.SKIN_OVERRIDE_KEY] = persona
 
 
-func _make_skin_unit(team: int, star_level: int = 1) -> Unit:
+func _make_skin_unit(team: int, star_level: int = 1, data: UnitData = null) -> Unit:
 	var u := Unit.new()
-	u.setup(_dr().get_unit("lcb_meursault"), star_level, team, [], {})
+	u.setup(data if data != null else _dr().get_unit("lcb_meursault"), star_level, team, [], {})
 	get_tree().root.add_child(u)
 	return u
 
@@ -716,7 +716,10 @@ func _test_skins() -> void:
 	var saved_ready: bool = Unit._skin_args_ready
 	# 스킨 없음(placeholder 경로): 어떤 unit_id도 스프라이트를 만들지 않고 예외가 없어야 한다.
 	_set_skin_override("")
-	var plain := _make_skin_unit(0)
+	# 스킨 유무와 무관하게 항상 스킨 없는 unit_id를 쓴다(에셋이 있으면 lcb_meursault에도 스킨이 생긴다).
+	var probe: UnitData = _dr().get_unit("lcb_meursault").duplicate()
+	probe.unit_id = "zz_no_skin_probe"
+	var plain := _make_skin_unit(0, 1, probe)
 	check(not plain.has_skin_sprite(), "no skin: unit has no sprite (placeholder path)")
 	check(not SpriteLibrary.has_skin("no_such_unit_xyz"), "unknown unit_id: has_skin is false-safe")
 	plain.queue_free()
@@ -816,7 +819,13 @@ func _test_skin_sweep() -> void:
 	var root := SpriteLibrary._root_dir()
 	var built := 0
 	var total := 0
-	for d in DirAccess.get_directories_at(root):
+	# 페르소나 키 = skins.json의 unit_id -> persona_key 값(고유). 폼/변형 폴더(_ii, __masked 등)는 루트 페르소나를 통해서만 쓰이므로 따로 세지 않는다.
+	SpriteLibrary._ensure_skins()
+	var persona_keys := {}
+	for uid in SpriteLibrary._skins:
+		if String(uid) != Unit.SKIN_OVERRIDE_KEY:
+			persona_keys[String(SpriteLibrary._skins[uid])] = true
+	for d in persona_keys.keys():
 		if not FileAccess.file_exists(root + "/" + d + "/meta.json"):
 			continue
 		total += 1

@@ -66,7 +66,19 @@ func _test_skill_fields() -> void:
 	check(bad_trigger.is_empty(), "every keyword skill has kw_trigger in {0,1,2} (bad: %s)" % str(bad_trigger))
 	check(bad_frames.is_empty(), "hit_frames length == coin_count for all skills (bad: %s)" % str(bad_frames))
 	check(nonkw_nonzero.is_empty(), "NONE skills have potency/count 0 (bad: %s)" % str(nonkw_nonzero))
-	check(_skills.size() == 232, "skill table has 58 units x 4 slots (%d entries)" % _skills.size())
+	# 기대값은 명세 표에서 도출한다(하드코딩 금지): 직접 쓴 플레이어/몬스터 명세 + PersonaUnits 적 행 수.
+	var skill_uids := {}
+	for key in _skills:
+		skill_uids[String(key).get_slice(".", 0)] = true
+	var want_units: int = SkillTable._specs().size() + PersonaUnits.skill_specs().size()
+	check(skill_uids.size() == want_units, "skill table covers every spec'd unit (%d, want %d)" % [skill_uids.size(), want_units])
+	check(_skills.size() == want_units * SkillTable.SLOTS.size(), "skill table has 4 slots per unit (%d entries = %d units x 4)" % [_skills.size(), want_units])
+	var missing_slots := []
+	for uid in skill_uids:
+		for slot in SkillTable.SLOTS:
+			if not _skills.has("%s.%s" % [uid, slot]):
+				missing_slots.append("%s.%s" % [uid, slot])
+	check(missing_slots.is_empty(), "every spec'd unit has s1/s2/s3/u4 (missing %s)" % str(missing_slots.slice(0, 5)))
 
 
 # ---------------------------------------------------------------- 2) §6.1 프로필

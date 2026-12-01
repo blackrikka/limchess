@@ -52,6 +52,7 @@ func _run() -> void:
 	_test_pools()
 	_test_enemy_builders()
 	_test_skill_numbers()
+	_test_enemy_balance()
 	_test_sprites()
 	print("== result: %d passed, %d failed, %d skipped" % [_passes, _fails, _skips])
 	get_tree().quit(1 if _fails > 0 else 0)
@@ -306,6 +307,77 @@ func _test_sprites() -> void:
 	_check(SpriteLibrary.get_state_scale(DQ_ENHANCED, "skill_1_enhanced", 100.0, 1) > 0.0,
 		"state scale for an enhanced skill is positive")
 	_check(SpriteLibrary.get_missing_states(DQ_NO_SKILL3).has("skill_3"), "wedge office reports skill_3 as missing")
+
+
+# ---------------------------------------------------------------- 6b) 적 전용 행 밸런스 sanity
+
+## 티어별 허용 범위(PersonaUnits 적 행의 현재 분포 + 여유). 범위를 벗어나면 행 값이 깨진 것으로 본다.
+const TIER_BOUNDS := {
+	"mon": {"hp": [400, 800], "atk": [40, 70]},
+	"elite": {"hp": [900, 1300], "atk": [70, 95]},
+}
+const COIN_MIN := 2
+const COIN_MAX := 5
+
+
+func _test_enemy_balance() -> void:
+	print("[enemy-only persona balance]")
+	var enemy_rows := PersonaUnits.enemy_rows()
+	var hp_bad := []
+	var atk_bad := []
+	var zero_bad := []
+	var coin_bad := []
+	var skill_bad := []
+	var name_bad := []
+	var kw_bad := []
+	var cost_bad := []
+	var tier_bad := []
+	var keywords := Enums.Keyword.keys()
+	for r in enemy_rows:
+		var uid := String(r["unit_id"])
+		var u: UnitData = _dr().get_unit(uid)
+		if u == null:
+			skill_bad.append(uid + " (no unit)")
+			continue
+		var tier := String(r["tier"])
+		if not TIER_BOUNDS.has(tier):
+			tier_bad.append("%s:%s" % [uid, tier])
+			continue
+		var b: Dictionary = TIER_BOUNDS[tier]
+		if u.base_hp <= 0:
+			zero_bad.append(uid)
+		if u.base_hp < b["hp"][0] or u.base_hp > b["hp"][1]:
+			hp_bad.append("%s=%d" % [uid, u.base_hp])
+		if u.base_atk < b["atk"][0] or u.base_atk > b["atk"][1]:
+			atk_bad.append("%s=%d" % [uid, u.base_atk])
+		if u.cost < 1 or u.cost > 3:
+			cost_bad.append("%s=%d" % [uid, u.cost])
+		if String(u.display_name).strip_edges() == "":
+			name_bad.append(uid)
+		var slots := [u.skill_1, u.skill_2, u.skill_3]
+		for i in range(slots.size()):
+			var sk: SkillData = slots[i]
+			if sk == null:
+				skill_bad.append("%s.s%d missing" % [uid, i + 1])
+				continue
+			if sk.coin_count < COIN_MIN or sk.coin_count > COIN_MAX:
+				coin_bad.append("%s.s%d=%d" % [uid, i + 1, sk.coin_count])
+			if sk.skill_name.strip_edges() == "":
+				name_bad.append("%s.s%d" % [uid, i + 1])
+			if sk.hit_frames.size() != sk.coin_count:
+				skill_bad.append("%s.s%d frames" % [uid, i + 1])
+		var kw := String(r["kw"])
+		if not keywords.has(kw):
+			kw_bad.append("%s=%s" % [uid, kw])
+	_check(tier_bad.is_empty(), "enemy rows use a known tier (bad %s)" % str(tier_bad.slice(0, 5)))
+	_check(zero_bad.is_empty(), "enemy rows: base_hp > 0 (bad %s)" % str(zero_bad.slice(0, 5)))
+	_check(hp_bad.is_empty(), "enemy rows: base_hp within tier bounds (%d out, e.g. %s)" % [hp_bad.size(), str(hp_bad.slice(0, 5))])
+	_check(atk_bad.is_empty(), "enemy rows: base_atk within tier bounds (%d out, e.g. %s)" % [atk_bad.size(), str(atk_bad.slice(0, 5))])
+	_check(cost_bad.is_empty(), "enemy rows: cost in 1..3 (bad %s)" % str(cost_bad.slice(0, 5)))
+	_check(skill_bad.is_empty(), "enemy rows: 3 skills present with hit_frames == coin_count (bad %s)" % str(skill_bad.slice(0, 5)))
+	_check(coin_bad.is_empty(), "enemy rows: every skill coin_count in %d..%d (bad %s)" % [COIN_MIN, COIN_MAX, str(coin_bad.slice(0, 5))])
+	_check(name_bad.is_empty(), "enemy rows: display name and skill names non-empty (bad %s)" % str(name_bad.slice(0, 5)))
+	_check(kw_bad.is_empty(), "enemy rows: keyword is a valid Enums.Keyword name (bad %s)" % str(kw_bad.slice(0, 5)))
 
 
 func _map_count() -> int:
