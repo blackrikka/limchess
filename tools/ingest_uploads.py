@@ -129,6 +129,9 @@ def main() -> int:
             print(f"would store {z.name} ({digest[:12]})")
         print(f"dry run: {len(todo)} zip(s) to store, nothing written")
         return 0
+    # Both folders hold PNGs that Godot must not import (see import_sprites.ensure_gdignore).
+    imp.ensure_gdignore(parts_root)
+    imp.ensure_gdignore(Path(args.out).resolve())
     if not todo and not args.store_only:
         print("nothing new to store")
     save_manifest(manifest_path, manifest)

@@ -213,6 +213,7 @@ godot --headless --path /절대/경로/limchess res://scripts/dev/autoplay_bot.t
 ## 스프라이트 (로컬 전용)
 
 - 팬 스프라이트는 `assets/sprites/`(gitignore, 커밋 금지)에 임포트해 두고 `SpriteLibrary`가 읽습니다. 없으면 플레이트 드로잉으로 동작합니다. 임포트 방법은 `docs/SPRITES.md`.
+- `assets/sprites/`와 `assets/sprite_parts/`는 빈 `.gdignore`로 Godot 임포트에서 의도적으로 제외합니다. 스프라이트는 런타임에 직접 읽으므로 임포트가 필요 없고, 그래서 `--import`가 수 초에 끝납니다. 데스크톱 빌드에 스프라이트를 넣으려면 실행 파일 옆에 `assets/sprites/`를 복사하세요 (`docs/SPRITES.md`의 "Godot에서 실행과 빌드").
 - 재생 로직은 `scenes/battle/unit_sprite.gd`(`UnitSprite`)에 있고, `Unit`이 소유하며 FSM 상태(`pose` / `start_action` / `hurt`)가 호출합니다. 배속·일시정지는 `speed_scale`로 반영하고, 합 슬로모션(`Engine.time_scale`)은 엔진이 자동 반영합니다.
 - 원본은 오른쪽을 봅니다. 아군은 그대로, 적은 좌우 반전(오프셋 x 부호 반전)합니다.
 - 개발용 오버라이드: `--skin-all=<persona_key 또는 unit_id>` 또는 env `LIMCHESS_SKIN_ALL`, `--no-sprites`.

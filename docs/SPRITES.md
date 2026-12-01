@@ -49,6 +49,7 @@ python3 -I tools/import_sprites.py --src <폴더> --contact-sheets <시트 저�
 - zip은 임시 폴더에 풀며, 절대 경로·`..`·심볼릭 링크 항목이 있으면 즉시 중단합니다. 압축 안의 어떤 파일도 실행하지 않습니다.
 - zip 안의 한글 파일명(cp437로 저장된 cp949 이름)은 자동으로 복원합니다.
 - 폴더 이름은 NFC로 정규화해서 매칭합니다.
+- **`assets/sprites/`와 `assets/sprite_parts/`는 `.gdignore`로 Godot 임포트에서 제외합니다 (의도된 설정).** 두 도구가 이 폴더를 만들거나 쓸 때 빈 `.gdignore`를 자동으로 만듭니다 (멱등). 이 파일만 git에 추적되므로 클론 직후에도 있습니다. 이유: 약 2만 장의 PNG를 Godot이 텍스처로 임포트하면 `--import`가 300 s 이상 걸립니다. 스프라이트는 `SpriteLibrary`가 `Image.load_from_file`로 런타임에 직접 읽으므로 임포트가 필요 없고, 제외하면 `--import`가 약 6 s에 끝납니다. 새 스프라이트 폴더를 Godot 리소스로 쓰고 싶다면 `.gdignore`를 지우지 말고 별도로 다루세요.
 
 ## 입력 폴더 규칙
 
@@ -318,6 +319,13 @@ assets/sprites/
   <persona_key>_iii/             폼 III (있을 때)
   <persona_key>__<variant>/      변형 세트 (같은 구조: 폼 I, _ii, _iii)
 ```
+
+### Godot에서 실행과 빌드
+
+- 에디터와 `godot --path .` 실행: `SpriteLibrary._root_dir()`가 `res://assets/sprites`를 읽습니다. 임포트하지 않으므로 PNG 파일을 그대로 `Image.load_from_file`로 엽니다.
+- 데스크톱 빌드: 비에디터 실행에서는 실행 파일 옆의 `assets/sprites/`를 먼저 찾고, 없으면 `res://assets/sprites`로 되돌아갑니다. 스프라이트 PNG는 Godot 기본 설정상 리소스가 아니므로 PCK에 들어가지 않는 것이 기본 동작입니다 (실제 익스포트로 확인하지는 않았습니다). 따라서 배포 빌드에는 실행 파일 옆에 `assets/sprites/`를 복사해야 스킨이 나옵니다. 없으면 플레이트 드로잉으로 동작합니다.
+- 익스포트 프리셋(`export_presets.cfg`)은 저장소에 없습니다.
+- 웹 빌드: 로컬 파일 시스템 접근이 없어 이 로더로는 스프라이트를 읽을 수 없습니다 (검증하지 않음). 웹용 스프라이트는 별도 방식이 필요합니다.
 
 `meta.json` 주요 필드:
 

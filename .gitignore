@@ -1,7 +1,11 @@
 .godot/
 *.import~
-assets/sprites/
 .godot_import.log
 __pycache__/
 *.pyc
-assets/sprite_parts/
+# Generated sprite content is local only (copyrighted source packs). Only the empty .gdignore
+# marker that tells Godot to skip these folders is tracked, so a fresh clone has it.
+assets/sprites/*
+!assets/sprites/.gdignore
+assets/sprite_parts/*
+!assets/sprite_parts/.gdignore

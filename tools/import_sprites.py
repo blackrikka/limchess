@@ -844,6 +844,16 @@ def process_persona(pdir: Path, key: str, info: dict, out_root: Path, max_side: 
     return summary
 
 
+def ensure_gdignore(path: Path) -> None:
+    """Create `path` (if needed) and an empty `.gdignore` inside it. Godot then skips the folder when
+    importing, so its ~20k PNGs are not turned into textures (that took >300 s). The game loads these
+    files at runtime with Image.load_from_file (SpriteLibrary), so no import is needed. Idempotent."""
+    path.mkdir(parents=True, exist_ok=True)
+    marker = path / ".gdignore"
+    if not marker.exists():
+        marker.touch()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--src", action="append", required=True, help="zip file, folder containing zips, or extracted persona folder(s); repeatable")
@@ -857,7 +867,7 @@ def main() -> int:
     only = set(args.only) if args.only else None
 
     out_root = Path(args.out).resolve()
-    out_root.mkdir(parents=True, exist_ok=True)
+    ensure_gdignore(out_root)
     pmap = load_map(Path(args.map))
     sheet_dir = Path(args.contact_sheets).resolve() if args.contact_sheets else None
 
