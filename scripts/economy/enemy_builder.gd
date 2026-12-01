@@ -60,7 +60,7 @@ static func _pool(floor_v: int) -> Array[String]:
 
 ## 엘리트 그레고르(monster_, 3코) 한 체를 고른다.
 static func _pick_elite() -> String:
-	var elites: Array[String] = DataRegistry.elite_gregor_ids()
+	var elites: Array[String] = DataRegistry.enemy_elite_ids()
 	if elites.is_empty():
 		return "monster_hound"
 	return elites.pick_random()

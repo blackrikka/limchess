@@ -11,9 +11,17 @@ directly (flat layout) or has a '스프라이트' / '스킬 애니메이션' sub
 are extracted into a temporary directory; absolute paths, '..' components and symlinks
 are rejected and nothing from the archive is ever executed.
 
+Variants: a persona pack may ship alternate full sets with a leading prefix
+(Masked_, Procuration_, Reversed_, ...). Each prefix is a variant (skin) of the same
+persona. The plain (unprefixed) set is the default; persona_map.json can set
+"default_variant" (used when the plain set is incomplete) and "variant_by_star"
+(e.g. {"2": "masked"}) so the runtime picks a skin by star level.
+Prefixes listed in IGNORED_PREFIXES (e.g. Old_) are skipped.
+
 Output per persona (see docs/SPRITES.md):
-    assets/sprites/<key>/meta.json            form I (or the lowest form present)
+    assets/sprites/<key>/meta.json            plain set, form I (or the lowest form present)
     assets/sprites/<key>_ii/, <key>_iii/      forms II / III when the pack has II_/III_ files
+    assets/sprites/<key>__<variant>/...       same layout for each variant set
     assets/sprites/<dir>/<state>/<state>_NNN.png
     assets/sprites/skins.json                 unit_id -> persona_key (from persona_map.json)
 """
@@ -41,43 +49,63 @@ DEFAULT_DURATION_MS = 100
 HIT_TOP_K = 2
 HIT_MIN_SEPARATION = 2
 MAX_EXTRACT_BYTES = 4 * 1024**3
+# Leading words that are NOT variants (old/superseded files in some packs).
+IGNORED_PREFIXES = {"af", "old"}
 
 # Logical states exposed to the game, with the raw source keys that can provide them
 # (first match wins). Keys in `LOGICAL` are the names used in meta.json and folders.
 LOGICAL = {
     "idle": ["idle_gif", "idle_static"],
+    "idle2_pose": ["idle2_pose"],
     "move": ["move"],
     "hurt": ["hurt"],
     "guard": ["guard"],
     "evade": ["evade"],
     "dead": ["dead"],
+    "special_guard": ["special_guard"],
     "skill_1": ["skill_1"],
+    "skill_1_enhanced": ["skill_1_enhanced"],
+    "skill1_pose": ["skill1_pose"],
     "skill_2": ["skill_2"],
+    "skill_2_enhanced": ["skill_2_enhanced"],
+    "skill2_pose": ["skill2_pose"],
     "skill_3": ["skill_3"],
+    "skill_3b": ["skill_3b"],
     "skill3_pose": ["skill3_pose"],
     "counter": ["counter"],
+    "counter_pose": ["counter_pose"],
 }
 # States whose absence is reported in missing_states (the others are optional extras).
 EXPECTED_STATES = ["idle", "move", "hurt", "guard", "evade", "dead", "skill_1", "skill_2", "skill_3"]
 # Only these are animated sequences that get hit-frame detection.
-HIT_STATES = {"skill_1", "skill_2", "skill_3", "counter"}
+HIT_STATES = {"skill_1", "skill_2", "skill_3", "skill_3b", "skill_1_enhanced", "skill_2_enhanced", "counter"}
 
-# (source key, filename regex on the lowercased name without form prefix)
+# (source key, filename regex on the lowercased name without form/variant prefix)
 STATE_RULES = [
     ("idle_gif", r"idle_animation\.gif"),
     ("idle_static", r"idle_sprite\.png"),
+    ("idle2_pose", r"idle_2_sprite\.png"),
     ("move", r"moving_sprite\.png"),
     ("hurt", r"hurt_sprite\.png"),
     ("guard", r"guard_sprite\.png"),
+    ("special_guard", r"special_guard_sprite\.(?:gif|png)"),
     ("evade", r"evade_sprite\.png"),
     ("dead", r"dead_sprite\.png"),
     ("skill3_pose", r"skill3_sprite\.png"),
-    ("skill_1", r"skill_1\.(?:gif|png)"),
-    ("skill_2", r"skill_2\.(?:gif|png)"),
-    ("skill_3", r"skill_3\.(?:gif|png)"),
+    ("skill1_pose", r"skill1_enhanced_attack_sprite\.png"),
+    ("skill2_pose", r"skill2_enhanced_attack_sprite\.png"),
+    ("skill_1", r"skill_?1\.(?:gif|png)"),
+    ("skill_1_enhanced", r"skill_1_enhanced\.(?:gif|png)"),
+    ("skill_2", r"skill_?2\.(?:gif|png)"),
+    ("skill_2_enhanced", r"skill_2_enhanced\.(?:gif|png)"),
+    ("skill_3", r"skill_?3\.(?:gif|png)"),
+    ("skill_3b", r"skill_3-2\.(?:gif|png)"),
     ("counter", r"counter\.(?:gif|png)"),
+    ("counter", r"skill_clashable_counter_\w+\.(?:gif|png)"),
+    ("counter_pose", r"enhanced_counter_sprite\.png"),
 ]
 FORM_PREFIX = re.compile(r"^(II|III)_(?=.)")
+VARIANT_PREFIX = re.compile(r"^([A-Za-z]+)_(?=.)")
 FORM_ROMAN = {2: "ii", 3: "iii"}
 
 
@@ -85,8 +113,19 @@ def nfc(s: str) -> str:
     return unicodedata.normalize("NFC", s)
 
 
+def _match_state(low: str):
+    for key, core in STATE_RULES:
+        if re.fullmatch(r"(?:af_2025_\S*?_)?" + core, low):
+            return key, low.startswith("af_2025_")
+    return None
+
+
 def classify(name: str):
-    """Return (form, source_key, is_af_duplicate) for a sprite file name, or None."""
+    """Return (variant, form, source_key, is_af_duplicate) for a sprite file name, or None.
+
+    variant is "" for the plain set. Prefixes are tried after the form prefix (II_/III_) and
+    only when the bare name does not match a state, so 'Masked_Idle_Sprite.png' -> ('masked', ...).
+    """
     name = nfc(name)
     form = 1
     rest = name
@@ -94,12 +133,18 @@ def classify(name: str):
     if m:
         form = {"II": 2, "III": 3}[m.group(1)]
         rest = name[m.end():]
-    low = rest.lower()
-    is_af = low.startswith("af_2025_")
-    for key, core in STATE_RULES:
-        if re.fullmatch(r"(?:af_2025_\S*?_)?" + core, low):
-            return form, key, is_af
-    return None
+    variant = ""
+    hit = _match_state(rest.lower())
+    if hit is None:
+        m2 = VARIANT_PREFIX.match(rest)
+        if m2 and m2.group(1).lower() not in IGNORED_PREFIXES:
+            hit = _match_state(rest[m2.end():].lower())
+            if hit is not None:
+                variant = m2.group(1).lower()
+    if hit is None:
+        return None
+    key, is_af = hit
+    return variant, form, key, is_af
 
 
 # ---------------------------------------------------------------- zip / discovery
@@ -285,6 +330,8 @@ def figure_bounds(im: Image.Image):
 
     bottom is the 99.5th percentile row of the figure pixels (feet line); cx is the median
     column. Falls back to all opaque pixels when the dark mask finds too few pixels.
+    Dark-outfit and bright-outfit personas both work: the dark mask is only used when it
+    finds enough pixels, otherwise every opaque pixel counts.
     """
     a = np.asarray(im, dtype=np.int32)
     r, g, b, al = a[..., 0], a[..., 1], a[..., 2], a[..., 3]
@@ -307,28 +354,30 @@ def figure_bounds(im: Image.Image):
 
 
 def choose_files(pdir: Path) -> dict:
-    """Map (form, source_key) -> chosen file path. Plain names beat AF_2025_ duplicates."""
-    cands: dict[tuple[int, str], list[tuple[bool, str, Path]]] = {}
+    """Map (variant, form, source_key) -> chosen file path. Plain names beat AF_2025_ duplicates."""
+    cands: dict[tuple[str, int, str], list[tuple[bool, str, Path]]] = {}
     for dirpath, _, files in os.walk(pdir):
         for f in files:
             c = classify(f)
             if c is None:
                 continue
-            form, key, is_af = c
-            cands.setdefault((form, key), []).append((is_af, nfc(f), Path(dirpath) / f))
+            variant, form, key, is_af = c
+            cands.setdefault((variant, form, key), []).append((is_af, nfc(f), Path(dirpath) / f))
     chosen = {}
     for k, lst in cands.items():
         lst.sort(key=lambda t: (t[0], t[1]))
         if len(lst) > 1:
-            print(f"  note: {k[1]} (form {k[0]}) has {len(lst)} candidates, using {lst[0][2].name}")
+            print(f"  note: {k[0] or 'plain'}/{k[2]} (form {k[1]}) has {len(lst)} candidates, using {lst[0][2].name}")
         chosen[k] = lst[0][2]
     return chosen
 
 
 def resolve_forms(chosen: dict) -> dict[int, dict[str, tuple[Path, bool]]]:
-    """form -> logical state -> (path, inherited_from_form1)."""
+    """chosen: (form, source_key) -> path (one variant set). Returns form -> logical state -> (path, inherited)."""
     forms = sorted({f for f, _ in chosen})
     out: dict[int, dict[str, tuple[Path, bool]]] = {}
+    if not forms:
+        return out
     for f in forms:
         res: dict[str, tuple[Path, bool]] = {}
         for logical, sources in LOGICAL.items():
@@ -382,43 +431,25 @@ def write_contact_sheet(out_dir: Path, meta: dict, path: Path) -> None:
 
 # ---------------------------------------------------------------- main processing
 
-def form_dirname(key: str, form: int, min_form: int) -> str:
+def form_dirname(base: str, form: int, min_form: int) -> str:
     if form == min_form:
-        return key
-    return f"{key}_{FORM_ROMAN.get(form, f'f{form}')}"
+        return base
+    return f"{base}_{FORM_ROMAN.get(form, f'f{form}')}"
 
 
-def process_persona(pdir: Path, key: str, info: dict, out_root: Path, max_side: int, sheet_dir: Path | None):
-    print(f"[{key}] {pdir.name}")
-    chosen = choose_files(pdir)
-    forms = resolve_forms(chosen)
-    if not forms:
-        print("  no sprite files found, skipped")
-        return None
+def write_set(out_root: Path, base: str, forms: dict, cache: dict, scale: float, max_side: int,
+              info: dict, display: str, variant: str, ref_by_form: dict | None, sheet_dir: Path | None):
+    """Write every form of one sprite set (the plain set or one variant).
+
+    ref_by_form: form -> idle height to scale figure_scale against. Variants pass the plain
+    set's heights so switching variant never changes the on-screen size. Returns (forms_map,
+    own_ref_by_form, {dirname: counts}).
+    """
     min_form = min(forms)
-    # Load every distinct source once; scale is shared by all forms of a persona so the
-    # relative size of states and forms is preserved.
-    cache: dict[Path, tuple[list, list]] = {}
-    raw_max = 0
-    for res in forms.values():
-        for path, _ in res.values():
-            if path not in cache:
-                cache[path] = load_frames(path)
-                w, h = cache[path][0][0].size
-                raw_max = max(raw_max, w, h)
-    scale = min(1.0, max_side / raw_max) if raw_max else 1.0
-    if scale < 1.0:
-        print(f"  scale {scale:.4f} (raw max side {raw_max} -> {max_side})")
-
-    # Clean old output for this persona (base key and form suffixes).
-    dirnames = {f: form_dirname(key, f, min_form) for f in forms}
-    for name in set(dirnames.values()) | {key, key + "_ii", key + "_iii"}:
-        p = out_root / name
-        if p.exists():
-            shutil.rmtree(p)
-
+    dirnames = {f: form_dirname(base, f, min_form) for f in forms}
     forms_map = {str(f): dirnames[f] for f in sorted(forms)}
-    summary = {}
+    own_ref: dict[int, float] = {}
+    summary: dict[str, dict] = {}
     for f in sorted(forms):
         res = forms[f]
         out_dir = out_root / dirnames[f]
@@ -448,17 +479,17 @@ def process_persona(pdir: Path, key: str, info: dict, out_root: Path, max_side: 
                 rels.append(rel)
             # Feet anchor = the character's feet (not the canvas bottom): median over frames of
             # the figure's bottom row and center column. Effects in skill canvases do not move it.
-            figs = [f for f in (figure_bounds(c) for c in cropped) if f is not None]
+            figs = [fg for fg in (figure_bounds(c) for c in cropped) if fg is not None]
             if figs:
-                ax = float(np.median([f[4] for f in figs]))
-                ay = float(np.median([f[3] for f in figs]))
+                ax = float(np.median([fg[4] for fg in figs]))
+                ay = float(np.median([fg[3] for fg in figs]))
                 fig_rel = [
-                    round(float(np.median([f[0] for f in figs])) - ax, 2),
-                    round(float(np.median([f[1] for f in figs])) - ay, 2),
-                    round(float(np.median([f[2] for f in figs])) - ax, 2),
-                    round(float(np.median([f[3] for f in figs])) - ay, 2),
+                    round(float(np.median([fg[0] for fg in figs])) - ax, 2),
+                    round(float(np.median([fg[1] for fg in figs])) - ay, 2),
+                    round(float(np.median([fg[2] for fg in figs])) - ax, 2),
+                    round(float(np.median([fg[3] for fg in figs])) - ay, 2),
                 ]
-                fig_h = float(np.median([f[3] - f[1] for f in figs]))
+                fig_h = float(np.median([fg[3] - fg[1] for fg in figs]))
                 off_pair = [round(-ax, 2), round(-ay, 2)]
             else:
                 fig_rel, fig_h = None, 0.0
@@ -481,30 +512,33 @@ def process_persona(pdir: Path, key: str, info: dict, out_root: Path, max_side: 
             states[logical] = entry
             if logical == "idle":
                 ref_height = entry.get("figure_height") or cropped[0].size[1]
+        own_ref[f] = float(ref_height)
+        ref = float((ref_by_form or {}).get(f) or ref_height)
         # Per-state figure scale: multiply the idle scale by this so the figure is idle-sized.
         for st_name, entry in states.items():
             fh = float(entry.get("figure_height") or 0.0)
             # A lying (dead) figure is not as tall as a standing one: its height says nothing about scale.
-            if ref_height and fh > 0.0 and st_name not in NO_FIGURE_SCALE:
-                fs = min(max(ref_height / fh, FIG_SCALE_MIN), FIG_SCALE_MAX)
+            if ref and fh > 0.0 and st_name not in NO_FIGURE_SCALE:
+                fs = min(max(ref / fh, FIG_SCALE_MIN), FIG_SCALE_MAX)
             else:
                 fs = 1.0
             entry["figure_scale"] = round(fs, 4)
         missing = [s for s in EXPECTED_STATES if s not in states]
         inherited_list = sorted(s for s, e in states.items() if e.get("inherited_from_form"))
         meta = {
-            "persona_key": key,
+            "persona_key": info["key"],
+            "variant": variant,
             "form": f,
             "dir": dirnames[f],
             "forms": forms_map,
             "sinner": info["sinner"],
-            "display_name": pdir.name,
-            "folder_name": pdir.name,
+            "display_name": display,
+            "folder_name": display,
             "unit_id": info.get("unit_id"),
             "note": info.get("note", ""),
             "scale": round(scale, 6),
             "max_side": max_side,
-            "scale_ref_height": ref_height,
+            "scale_ref_height": ref,
             "anchor": {
                 "convention": "figure_feet",
                 "detail": "offset = -(figure median center x, figure 99.5th-percentile bottom row) in stored px; the character's feet sit at the unit feet point. figure = [l, t, r, b] of the character relative to that anchor. figure_scale multiplies the idle scale so the figure height matches idle.",
@@ -518,9 +552,72 @@ def process_persona(pdir: Path, key: str, info: dict, out_root: Path, max_side: 
         if sheet_dir is not None:
             write_contact_sheet(out_dir, meta, sheet_dir / f"{dirnames[f]}.png")
         counts = {s: len(e["frames"]) for s, e in states.items()}
-        print(f"  {dirnames[f]} (form {f}): {counts}")
+        label = variant or "plain"
+        print(f"  [{label}] {dirnames[f]} (form {f}): {counts}")
         print(f"    missing: {missing}  inherited: {inherited_list}")
         summary[dirnames[f]] = counts
+    return forms_map, own_ref, summary
+
+
+def process_persona(pdir: Path, key: str, info: dict, out_root: Path, max_side: int, sheet_dir: Path | None):
+    print(f"[{key}] {pdir.name}")
+    chosen = choose_files(pdir)
+    sets: dict[str, dict] = {}
+    for (variant, form, src), path in chosen.items():
+        sets.setdefault(variant, {})[(form, src)] = path
+    plain = resolve_forms(sets.get("", {}))
+    if not plain:
+        print("  no plain sprite set found, skipped")
+        return None
+    variant_sets = {v: resolve_forms(s) for v, s in sets.items() if v}
+    variant_sets = {v: f for v, f in variant_sets.items() if f}
+    # Load every distinct source once; scale is shared by all sets and forms of a persona so
+    # the relative size of states, forms and variants is preserved.
+    cache: dict[Path, tuple[list, list]] = {}
+    raw_max = 0
+    for forms in [plain, *variant_sets.values()]:
+        for res in forms.values():
+            for path, _ in res.values():
+                if path not in cache:
+                    cache[path] = load_frames(path)
+                    w, h = cache[path][0][0].size
+                    raw_max = max(raw_max, w, h)
+    scale = min(1.0, max_side / raw_max) if raw_max else 1.0
+    if scale < 1.0:
+        print(f"  scale {scale:.4f} (raw max side {raw_max} -> {max_side})")
+
+    # Clean old output for this persona: base key, its form suffixes, and all variant dirs.
+    for p in list(out_root.iterdir()) if out_root.exists() else []:
+        if p.name in {key, key + "_ii", key + "_iii"} or p.name.startswith(key + "__"):
+            shutil.rmtree(p)
+
+    _, own_ref, summary = write_set(out_root, key, plain, cache, scale, max_side, {**info, "key": key},
+                                    pdir.name, "", None, sheet_dir)
+    variants_meta = {}
+    for v in sorted(variant_sets):
+        vmap, _, vsum = write_set(out_root, f"{key}__{v}", variant_sets[v], cache, scale, max_side,
+                                  {**info, "key": key}, pdir.name, v, own_ref, sheet_dir)
+        variants_meta[v] = {"forms": vmap}
+        summary.update(vsum)
+
+    # Root meta (plain form I): variant table and selection hints for SpriteLibrary.
+    default_variant = str(info.get("default_variant") or "")
+    if default_variant and default_variant not in variants_meta:
+        print(f"  warning: default_variant '{default_variant}' has no set; using plain")
+        default_variant = ""
+    by_star = {str(k): str(v) for k, v in (info.get("variant_by_star") or {}).items()}
+    bad_star = [v for v in by_star.values() if v not in variants_meta]
+    if bad_star:
+        print(f"  warning: variant_by_star refers to missing sets {bad_star}; ignored")
+        by_star = {k: v for k, v in by_star.items() if v in variants_meta}
+    root_path = out_root / key / "meta.json"
+    root = json.loads(root_path.read_text(encoding="utf-8"))
+    root["variants"] = variants_meta
+    root["default_variant"] = default_variant
+    root["variant_by_star"] = by_star
+    root_path.write_text(json.dumps(root, ensure_ascii=False, indent=2), encoding="utf-8")
+    if variants_meta:
+        print(f"  variants: {sorted(variants_meta)} default='{default_variant}' by_star={by_star}")
     return summary
 
 
@@ -540,6 +637,7 @@ def main() -> int:
 
     used_keys: set[str] = set()
     results = {}
+    unmapped: list[str] = []
     with tempfile.TemporaryDirectory(prefix="sprite_import_") as tmp:
         personas = discover(args.src, Path(tmp))
         if not personas:
@@ -550,7 +648,9 @@ def main() -> int:
             entry = pmap.get(name)
             if entry:
                 key = entry["persona_key"]
-                info = {"sinner": entry.get("sinner", ""), "unit_id": entry.get("unit_id"), "note": entry.get("note", "")}
+                info = {"sinner": entry.get("sinner", ""), "unit_id": entry.get("unit_id"),
+                        "note": entry.get("note", ""), "default_variant": entry.get("default_variant", ""),
+                        "variant_by_star": entry.get("variant_by_star", {})}
             else:
                 key = auto_key(name)
                 base, n = key, 2
@@ -559,6 +659,7 @@ def main() -> int:
                     n += 1
                 last = name.split()[-1] if name.split() else ""
                 info = {"sinner": auto_key(last) or last, "unit_id": None, "note": ""}
+                unmapped.append(name)
                 print(f"warning: '{name}' is not in persona_map.json; using key '{key}' with unit_id null", file=sys.stderr)
             if key in used_keys:
                 print(f"error: persona_key '{key}' used twice, skipping {name}", file=sys.stderr)
@@ -570,10 +671,13 @@ def main() -> int:
 
     skins = {}
     for folder, entry in pmap.items():
-        if entry.get("unit_id"):
+        # Keep every persona whose output exists (a run over a subset of packs must not drop the others).
+        if entry.get("unit_id") and (out_root / entry["persona_key"] / "meta.json").exists():
             skins[entry["unit_id"]] = entry["persona_key"]
     (out_root / "skins.json").write_text(json.dumps(skins, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
     print(f"done: {len(results)} persona(s) -> {out_root}; skins.json has {len(skins)} unit mapping(s)")
+    if unmapped:
+        print(f"unmapped personas (unit_id null): {unmapped}")
     return 0
 
 

@@ -2,7 +2,8 @@ class_name UnitTable
 extends RefCounted
 ## 유닛 데이터 테이블. skills는 SkillTable.build_all() 결과를 넘긴다.
 ## build_roster(): 플레이어 로스터 15종(상점 판매 대상). build_enemies(): 몬스터 2종 + 보스.
-## build_enemy_gregors(): 적 전용 그레고르 12종(monster_ 접두사, 상점 제외).
+## build_enemy_personas(): 적 전용 페르소나 전체(PersonaUnits 표, monster_ 접두사, 상점 제외).
+## build_enemy_gregors(): 그중 그레고르 12종.
 ## 스탯 가이드(1성): 1코 500/45, 2코 700/60, 3코 950/80, 4코 1300/105 (HP/ATK).
 
 static func build_roster(skills: Dictionary) -> Array[UnitData]:
@@ -79,38 +80,46 @@ static func build_enemies(skills: Dictionary) -> Array[UnitData]:
 	return out
 
 
+## 적 전용 페르소나 유닛 전체(PersonaUnits 표 기준). 일반(1~2코) + 엘리트(3코). 스탯·스킬·키워드는 표가 정한다.
+static func build_enemy_personas(skills: Dictionary) -> Array[UnitData]:
+	var out: Array[UnitData] = []
+	for r in PersonaUnits.enemy_rows():
+		out.append(_make_enemy_row(r, skills))
+	return out
+
+
 ## 적 전용 그레고르 12종(상점 제외, id 접두사 monster_). 일반 7종(1~2코) + 엘리트 5종(3코, 몬스터 2종의 약 1.5배).
 static func build_enemy_gregors(skills: Dictionary) -> Array[UnitData]:
 	var out: Array[UnitData] = []
-	var normal_color := Color(0.42, 0.38, 0.34)
-	var elite_color := Color(0.55, 0.12, 0.10)
-	# 일반 (코스트 1: 480/48, 코스트 2: 700/55 — 사냥개·폭력배 수준)
-	out.append(_make("monster_g_chief_gregor", "G사 일등대리 그레고르", -1, 1, Enums.ThemeTag.NONE, [Enums.Keyword.RUPTURE], 480, 48, 1, 1.6,
-		normal_color, skills, "trait_monster_g_chief_gregor"))
-	out.append(_make("monster_ryogopa_assistant_gregor", "료.고.파. 조수 그레고르", -1, 1, Enums.ThemeTag.NONE, [Enums.Keyword.POISE], 480, 48, 1, 1.4,
-		normal_color, skills, "trait_monster_ryogopa_assistant_gregor"))
-	out.append(_make("monster_rose_spanner_fixer_gregor", "장미스패너 공방 해결사 그레고르", -1, 1, Enums.ThemeTag.NONE, [Enums.Keyword.CHARGE], 480, 48, 2, 1.0,
-		normal_color, skills, "trait_monster_rose_spanner_fixer_gregor"))
-	out.append(_make("monster_firefist_survivor_gregor", "불주먹 사무소 생존자 그레고르", -1, 2, Enums.ThemeTag.NONE,
-		[Enums.Keyword.BURN], 700, 55, 1, 1.2, normal_color, skills, "trait_monster_firefist_survivor_gregor"))
-	out.append(_make("monster_twin_hook_pirate_vice_gregor", "쌍갈고리 해적단 부선장 그레고르", -1, 2, Enums.ThemeTag.NONE,
-		[Enums.Keyword.BLEED], 700, 55, 1, 1.8, normal_color, skills, "trait_monster_twin_hook_pirate_vice_gregor"))
-	out.append(_make("monster_heukunhoe_vice_gregor", "흑운회 부조장 그레고르", -1, 2, Enums.ThemeTag.NONE, [Enums.Keyword.BLEED], 700, 55, 1, 1.0,
-		normal_color, skills, "trait_monster_heukunhoe_vice_gregor"))
-	out.append(_make("monster_tarae_nest_b2f_gregor", "오트쿠튀르 르루주 B2F 타래둥지 그레고르", -1, 2, Enums.ThemeTag.NONE, [Enums.Keyword.SINKING], 700, 55, 2, 1.0,
-		normal_color, skills, "trait_monster_tarae_nest_b2f_gregor"))
-	# 엘리트 (코스트 3, 약 1.5배 스탯)
-	out.append(_make("monster_lce_ego_aedd_gregor", "LCE E.G.O AEDD 그레고르", -1, 3, Enums.ThemeTag.NONE,
-		[Enums.Keyword.BURN], 1050, 80, 2, 1.0, elite_color, skills, "trait_monster_lce_ego_aedd_gregor"))
-	out.append(_make("monster_heuksu_sa_gregor", "흑수 - 사 그레고르", -1, 3, Enums.ThemeTag.NONE,
-		[Enums.Keyword.BLEED], 1050, 80, 1, 1.0, elite_color, skills, "trait_monster_heuksu_sa_gregor"))
-	out.append(_make("monster_night_awl_capitano_gregor", "밤의 송곳 카피타노 그레고르", -1, 3, Enums.ThemeTag.NONE,
-		[Enums.Keyword.CHARGE], 1050, 80, 2, 1.0, elite_color, skills, "trait_monster_night_awl_capitano_gregor"))
-	out.append(_make("monster_dawn_office_head_gregor", "새벽 사무소 대표 그레고르", -1, 3, Enums.ThemeTag.NONE,
-		[Enums.Keyword.RUPTURE], 1050, 80, 1, 1.0, elite_color, skills, "trait_monster_dawn_office_head_gregor"))
-	out.append(_make("monster_lobotomy_lamp_ego_gregor", "로보토미 E.G.O 램프 그레고르", -1, 3, Enums.ThemeTag.NONE,
-		[Enums.Keyword.TREMOR], 1050, 80, 2, 1.0, elite_color, skills, "trait_monster_lobotomy_lamp_ego_gregor"))
+	for r in PersonaUnits.enemy_rows("gregor"):
+		out.append(_make_enemy_row(r, skills))
 	return out
+
+
+static func _make_enemy_row(r: Dictionary, skills: Dictionary) -> UnitData:
+	var uid: String = r["unit_id"]
+	var color := Color(0.55, 0.12, 0.10) if r["color"] == "elite" else Color(0.42, 0.38, 0.34)
+	return _make(uid, r["name"], -1, int(r["cost"]), Enums.ThemeTag.NONE, [_kw_enum(String(r["kw"]))],
+		int(r["hp"]), int(r["atk"]), int(r["range"]), float(r["speed"]), color, skills, "trait_" + uid)
+
+
+static func _kw_enum(kw_name: String) -> int:
+	match kw_name:
+		"BURN":
+			return Enums.Keyword.BURN
+		"BLEED":
+			return Enums.Keyword.BLEED
+		"CHARGE":
+			return Enums.Keyword.CHARGE
+		"POISE":
+			return Enums.Keyword.POISE
+		"RUPTURE":
+			return Enums.Keyword.RUPTURE
+		"TREMOR":
+			return Enums.Keyword.TREMOR
+		"SINKING":
+			return Enums.Keyword.SINKING
+	return Enums.Keyword.NONE
 
 
 static func _make(uid: String, dname: String, sinner: int, cost: int, theme: int, kws: Array,

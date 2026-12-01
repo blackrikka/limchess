@@ -12,17 +12,6 @@ var _event_by_id: Dictionary = {}
 var _gift_list: Array[GiftData] = []
 var _gift_by_id: Dictionary = {}
 
-const NORMAL_GREGOR_IDS: Array[String] = [
-	"monster_g_chief_gregor", "monster_ryogopa_assistant_gregor", "monster_rose_spanner_fixer_gregor",
-	"monster_firefist_survivor_gregor", "monster_twin_hook_pirate_vice_gregor",
-	"monster_heukunhoe_vice_gregor", "monster_tarae_nest_b2f_gregor",
-]
-const ELITE_GREGOR_IDS: Array[String] = [
-	"monster_lce_ego_aedd_gregor", "monster_heuksu_sa_gregor", "monster_night_awl_capitano_gregor",
-	"monster_dawn_office_head_gregor", "monster_lobotomy_lamp_ego_gregor",
-]
-
-
 func _ready() -> void:
 	_ensure_loaded()
 
@@ -36,7 +25,7 @@ func _ensure_loaded() -> void:
 
 	_roster = UnitTable.build_roster(skills)
 	_enemy_units = UnitTable.build_enemies(skills)
-	_enemy_units.append_array(UnitTable.build_enemy_gregors(skills))
+	_enemy_units.append_array(UnitTable.build_enemy_personas(skills))
 	_unit_by_id.clear()
 	for u in _roster:
 		_unit_by_id[u.unit_id] = u
@@ -112,20 +101,29 @@ func all_gifts() -> Array[GiftData]:
 	return out
 
 
-## 적 전용 그레고르 일반(1~2코) monster_ id 목록.
+## 적 전용 일반(1~2코) monster_ id 목록 (PersonaUnits 표 전체: 그레고르·돈키호테 등).
+func enemy_normal_ids() -> Array[String]:
+	return PersonaUnits.unit_ids(PersonaUnits.ROLE_NORMAL)
+
+
+## 적 전용 엘리트(3코) monster_ id 목록. ELITE 노드 1체, BOSS 호위 일부에 쓴다.
+func enemy_elite_ids() -> Array[String]:
+	return PersonaUnits.unit_ids(PersonaUnits.ROLE_ELITE)
+
+
+## 보스 호위 전용 id 목록(enemy_boss_escort 역할). 현재 행은 없음 — 보스 풀은 일반+엘리트에 더해 이것도 포함한다.
+func enemy_boss_escort_ids() -> Array[String]:
+	return PersonaUnits.unit_ids(PersonaUnits.ROLE_BOSS_ESCORT)
+
+
+## 그레고르 일반 id (호환 래퍼). 새 코드는 enemy_normal_ids()를 쓴다.
 func normal_gregor_ids() -> Array[String]:
-	var out: Array[String] = []
-	for id in NORMAL_GREGOR_IDS:
-		out.append(id)
-	return out
+	return PersonaUnits.unit_ids(PersonaUnits.ROLE_NORMAL, "gregor")
 
 
-## 적 전용 그레고르 엘리트(3코) monster_ id 목록. ELITE 노드 1체, BOSS 호위 일부에 쓴다.
+## 그레고르 엘리트 id (호환 래퍼). 새 코드는 enemy_elite_ids()를 쓴다.
 func elite_gregor_ids() -> Array[String]:
-	var out: Array[String] = []
-	for id in ELITE_GREGOR_IDS:
-		out.append(id)
-	return out
+	return PersonaUnits.unit_ids(PersonaUnits.ROLE_ELITE, "gregor")
 
 
 func boss_unit_ids() -> Array[String]:
@@ -134,17 +132,19 @@ func boss_unit_ids() -> Array[String]:
 
 
 ## 적 풀(유닛 id 목록).
-## BATTLE: 로스터(코스트 상한 floor+1) + 사냥개·폭력배 + 일반 그레고르(1~2코).
-## ELITE: 로스터 3~4코 + 엘리트 그레고르(3코). BOSS: 사냥개·폭력배 + 일반/엘리트 그레고르(보스 호위용).
+## BATTLE: 로스터(코스트 상한 floor+1) + 사냥개·폭력배 + 적 일반 페르소나(1~2코).
+## ELITE: 로스터 3~4코 + 적 엘리트 페르소나(3코). BOSS: 사냥개·폭력배 + 일반/엘리트/호위 전용(보스 호위용).
 ## 보스 자체는 boss_unit_ids()를 쓴다. 1층 기준 max cost = floor_index + 1 (1~4 클램프).
+## 새 적 페르소나는 PersonaUnits 표에 행을 추가하면 자동으로 이 풀에 들어간다.
 func enemy_pool(floor_index: int, node_type: int) -> Array[String]:
 	_ensure_loaded()
 	var pool: Array[String] = []
 	if node_type == Enums.NodeType.BOSS:
 		pool.append("monster_hound")
 		pool.append("monster_thug")
-		pool.append_array(NORMAL_GREGOR_IDS)
-		pool.append_array(ELITE_GREGOR_IDS)
+		pool.append_array(enemy_normal_ids())
+		pool.append_array(enemy_elite_ids())
+		pool.append_array(enemy_boss_escort_ids())
 		return pool
 
 	var min_cost := 1
@@ -156,9 +156,9 @@ func enemy_pool(floor_index: int, node_type: int) -> Array[String]:
 		if u.cost >= min_cost and u.cost <= max_cost:
 			pool.append(u.unit_id)
 	if node_type == Enums.NodeType.ELITE:
-		pool.append_array(ELITE_GREGOR_IDS)
+		pool.append_array(enemy_elite_ids())
 	else:
 		pool.append("monster_hound")
 		pool.append("monster_thug")
-		pool.append_array(NORMAL_GREGOR_IDS)
+		pool.append_array(enemy_normal_ids())
 	return pool

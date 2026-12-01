@@ -75,13 +75,6 @@ static func _overrides() -> Dictionary:
 	}
 
 
-## 키워드를 일부 슬롯에만 부여하는 유닛(§6.3: 주키워드는 평타만). 값 = 키워드가 적용되는 슬롯 수(앞에서부터).
-static func _kw_slot_limit() -> Dictionary:
-	return {
-		"monster_g_chief_gregor": 1,
-	}
-
-
 ## 유닛별 스킬 명세: [unit_id, 티어, 키워드 이름, [s1,s2,s3,u4 이름]].
 static func _specs() -> Array:
 	return [
@@ -103,35 +96,27 @@ static func _specs() -> Array:
 		["boss_nchromer", "boss", "NONE", ["기계 발톱", "광역 포격", "결재 명령", "크로머의 심판"]],
 		["monster_hound", "mon", "NONE", ["물어뜯기", "빠른 발톱", "광분", "울부짖음"]],
 		["monster_thug", "mon", "NONE", ["주먹질", "몽둥이 휘두르기", "난폭한 일격", "폭력의 분노"]],
-		# 적 전용 그레고르 (일반: mon 티어)
-		["monster_g_chief_gregor", "mon", "RUPTURE", ["결재 서류 던지기", "보고 낭독", "대리의 일격", "일등의 호통"]],
-		["monster_ryogopa_assistant_gregor", "mon", "POISE", ["서류 정리", "보조의 가위질", "잡무 돌진", "료고파의 호출"]],
-		["monster_firefist_survivor_gregor", "mon", "BURN", ["불주먹", "그을린 연타", "잔불 펀치", "생존자의 화염"]],
-		["monster_twin_hook_pirate_vice_gregor", "mon", "BLEED", ["갈고리 베기", "쌍갈고리 회전", "해적의 찍기", "부선장의 난도질"]],
-		["monster_heukunhoe_vice_gregor", "mon", "BLEED", ["검은 구름 베기", "흑운 찌르기", "부조장의 돌진", "흑운의 일격"]],
-		["monster_rose_spanner_fixer_gregor", "mon", "CHARGE", ["스패너 던지기", "볼트 발사", "공방 수리 공격", "해결사의 한방"]],
-		["monster_tarae_nest_b2f_gregor", "mon", "SINKING", ["타래 채찍", "둥지 쏘기", "실뭉치 묶기", "타래의 조임"]],
-		# 적 전용 그레고르 (엘리트: elite 티어, 3~5코인)
-		["monster_lce_ego_aedd_gregor", "elite", "BURN", ["AEDD 화염 베기", "방화 연속 찌르기", "재의 돌진", "AEDD 폭발"]],
-		["monster_heuksu_sa_gregor", "elite", "BLEED", ["흑수 베기", "사의 연타", "출혈 찌르기", "흑수의 참격"]],
-		["monster_night_awl_capitano_gregor", "elite", "CHARGE", ["송곳 찌르기", "방전 송곳", "카피타노 돌진", "밤의 송곳 폭풍"]],
-		["monster_dawn_office_head_gregor", "elite", "RUPTURE", ["결재 파열", "사무소 균열", "대표의 강타", "새벽 붕괴"]],
-		["monster_lobotomy_lamp_ego_gregor", "elite", "TREMOR", ["램프 강타", "진동 빛줄기", "E.G.O 지진", "램프의 폭발"]],
 	]
 
 
 static func build_all() -> Dictionary:
 	var out: Dictionary = {}
 	var ovr := _overrides()
-	var limit := _kw_slot_limit()
-	for spec in _specs():
+	# 플레이어 명세(_specs) + 적 전용 페르소나 명세(PersonaUnits 표, 6칸: uid, 티어, 키워드, 이름, 코인[s1..s3], 슬롯 상한).
+	var all_specs: Array = _specs()
+	all_specs.append_array(PersonaUnits.skill_specs())
+	for spec in all_specs:
 		var uid: String = spec[0]
 		var stats: Array = _tier_stats(spec[1])
 		var prof: Array = _kw_profile(spec[2])
 		var names: Array = spec[3]
-		var kw_slots: int = int(limit.get(uid, SLOTS.size()))
+		var coins: Array = spec[4] if spec.size() > 4 else []
+		var limit_n: int = int(spec[5]) if spec.size() > 5 else 0
+		var kw_slots: int = limit_n if limit_n > 0 else SLOTS.size()
 		for i in range(SLOTS.size()):
 			var st: Array = stats[i]
+			if i < coins.size():
+				st = [st[0], st[1], int(coins[i])]
 			var kw: int = prof[0] if i < kw_slots else Enums.Keyword.NONE
 			var row: Array = prof[1][i] if i < kw_slots else [0, 0, T_EVERY]
 			var key := "%s.%s" % [uid, SLOTS[i]]

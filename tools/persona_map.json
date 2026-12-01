@@ -100,5 +100,106 @@
     "sinner": "gregor",
     "unit_id": "monster_heukunhoe_vice_gregor",
     "note": "enemy-only normal; folder was announced as 흑흑운회 부조장; actual name 흑운회 부조장 그레고르"
+  },
+  "검계 살수 돈키호테": {
+    "persona_key": "gumgye_salsu_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_gumgye_salsu_donquixote",
+    "note": "enemy-only normal (POISE); z18 pack"
+  },
+  "LCB 수감자 돈키호테": {
+    "persona_key": "lcb_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "lcb_donquixote",
+    "note": "player unit (existing lcb_donquixote, BLEED); pack has AF_2025 duplicates and Old_Idle_Sprite (ignored)"
+  },
+  "N사 중간 망치 돈키호테": {
+    "persona_key": "n_hammer_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_n_hammer_donquixote",
+    "note": "enemy-only normal (TREMOR); skill files Skill1.gif (no underscore); no Evade sprite"
+  },
+  "T사 3등급 징수직 직원 돈키호테": {
+    "persona_key": "t_collector_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_t_collector_donquixote",
+    "note": "enemy-only normal (CHARGE); Masked_ set used at star 2+; Special_Guard gif",
+    "variant_by_star": {
+      "2": "masked",
+      "3": "masked"
+    }
+  },
+  "W사 3등급 정리 요원 돈키호테": {
+    "persona_key": "w_cleaner_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "w_donquixote",
+    "note": "player unit (existing w_donquixote, CHARGE)"
+  },
+  "라만차랜드 실장 돈키호테": {
+    "persona_key": "lamancha_jangsil_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_lamancha_jangsil_donquixote",
+    "note": "enemy-only elite (BLEED, strongest); Enhanced skill gifs; Clashable counter"
+  },
+  "검지 대행자 - 개화 E.G.O 대행 돈키호테": {
+    "persona_key": "gumji_proxy_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_gumji_proxy_donquixote",
+    "note": "enemy-only elite (SINKING); plain set lacks Skill_3, default is the Procuration_ set",
+    "default_variant": "procuration"
+  },
+  "남부 섕크 협회 5과 부장 돈키호테": {
+    "persona_key": "south_shank5_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_south_shank5_donquixote",
+    "note": "enemy-only elite (RUPTURE)"
+  },
+  "남부 시 협회 5과 부장 돈키호테": {
+    "persona_key": "south_si5_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_south_si5_donquixote",
+    "note": "enemy-only elite (BURN)"
+  },
+  "동부 섕크 협회 3과 돈키호테": {
+    "persona_key": "east_shank3_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_east_shank3_donquixote",
+    "note": "enemy-only normal (SINKING)"
+  },
+  "오트쿠튀르 르누아르 브랜드 매니저 돈키호테": {
+    "persona_key": "couture_renoir_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_couture_renoir_donquixote",
+    "note": "enemy-only elite (BLEED); plain full set"
+  },
+  "중지 작은 아우 돈키호테": {
+    "persona_key": "middle_finger_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_middle_finger_donquixote",
+    "note": "enemy-only normal (BURN); plain full set"
+  },
+  "로보토미 E.G.O 사랑과 증오의 이름으로 돈키호테": {
+    "persona_key": "lobotomy_love_hate_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_lobotomy_love_hate_donquixote",
+    "note": "enemy-only elite (RUPTURE, strongest); Skill_3-2 part; Reversed_ alternate set"
+  },
+  "로보토미 E.G.O 초롱 돈키호테": {
+    "persona_key": "lobotomy_lantern_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_lobotomy_lantern_donquixote",
+    "note": "enemy-only elite (TREMOR); plain full set"
+  },
+  "쐐기 사무소 해결사 돈키호테": {
+    "persona_key": "wedge_office_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_wedge_office_donquixote",
+    "note": "enemy-only normal (POISE); no Skill_3 (falls back to skill_2); Idle_2_Sprite pose"
+  },
+  "흑수 - 미 돈키호테": {
+    "persona_key": "heuksu_mi_donquixote",
+    "sinner": "donquixote",
+    "unit_id": "monster_heuksu_mi_donquixote",
+    "note": "enemy-only normal (RUPTURE, HEUKSU flavour); plain full set"
   }
 }

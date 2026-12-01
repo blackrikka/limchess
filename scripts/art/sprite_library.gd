@@ -9,23 +9,36 @@ extends RefCounted
 ##
 ## Forms: a persona can have several forms (II_/III_ packs). get_* accept `star` (1..3)
 ## and pick the highest form <= star, or the lowest form if none is <= star.
+## Variants: a persona can ship alternate skins (Masked_, Procuration_, Reversed_ packs).
+## `variant` selects one by name ("" = automatic): the persona_map "variant_by_star" entry
+## for `star`, else "default_variant", else the plain set. Every lookup uses the same resolved
+## variant, so a unit's frames, offsets and scale always come from the same set.
 
 const SKINS_FILE := "skins.json"
 const LOOP_ANIMS := ["idle", "move"]
-const ANIM_NAMES := ["idle", "move", "hurt", "guard", "evade", "dead",
-		"skill_1", "skill_2", "skill_3", "skill3_pose", "counter"]
+const ANIM_NAMES := ["idle", "move", "hurt", "guard", "evade", "dead", "special_guard",
+		"skill_1", "skill_1_enhanced", "skill_2", "skill_2_enhanced", "skill_3", "skill_3b",
+		"skill1_pose", "skill2_pose", "skill3_pose", "counter", "counter_pose", "idle2_pose"]
 ## Missing state -> the state used instead (chains are followed until a real state is found).
+## skill_3b (the second part of skill 3, chained after skill_3 by the battle view) and idle2_pose
+## have no fallback: check has_real_state / SpriteFrames.has_animation before using them.
 const FALLBACK := {
 	"move": "idle",
 	"hurt": "idle",
 	"guard": "idle",
 	"evade": "guard",
 	"dead": "hurt",
+	"special_guard": "guard",
 	"skill_1": "idle",
+	"skill_1_enhanced": "skill_1",
 	"skill_2": "idle",
-	"skill_3": "idle",
+	"skill_2_enhanced": "skill_2",
+	"skill_3": "skill_2",
+	"skill1_pose": "idle",
+	"skill2_pose": "idle",
 	"skill3_pose": "idle",
 	"counter": "skill_1",
+	"counter_pose": "counter",
 }
 const FRAME_RATE_SCALE := 1000.0  # durations_ms are used as frame multipliers at 1000 fps
 
@@ -43,9 +56,20 @@ static func has_skin(unit_id: String, star: int = 1) -> bool:
 	return not _form_dir(root_meta, star).is_empty()
 
 
-## Returns the SpriteFrames for the unit's form for `star`, or null when no assets exist.
-static func get_frames(unit_id: String, star: int = 1) -> SpriteFrames:
-	var dir_name := _form_dir_for(unit_id, star)
+## Variant names this unit has (e.g. ["masked"]). Empty when only the plain set exists.
+static func get_variants(unit_id: String) -> Array:
+	var root_meta := _root_meta(unit_id)
+	return (root_meta.get("variants", {}) as Dictionary).keys()
+
+
+## The variant that get_frames(unit_id, star, variant) actually uses ("" = plain set).
+static func get_resolved_variant(unit_id: String, star: int = 1, variant: String = "") -> String:
+	return _resolve_variant(_root_meta(unit_id), variant, star)
+
+
+## Returns the SpriteFrames for the unit's form for `star` (and variant), or null when no assets exist.
+static func get_frames(unit_id: String, star: int = 1, variant: String = "") -> SpriteFrames:
+	var dir_name := _form_dir_for(unit_id, star, variant)
 	if dir_name.is_empty():
 		return null
 	var cache_key := unit_id + "|" + dir_name
@@ -85,8 +109,8 @@ static func get_frames(unit_id: String, star: int = 1) -> SpriteFrames:
 
 
 ## Meta for the form used at `star` (the form's own meta.json). Empty when absent.
-static func get_unit_meta(unit_id: String, star: int = 1) -> Dictionary:
-	var dir_name := _form_dir_for(unit_id, star)
+static func get_unit_meta(unit_id: String, star: int = 1, variant: String = "") -> Dictionary:
+	var dir_name := _form_dir_for(unit_id, star, variant)
 	if dir_name.is_empty():
 		return {}
 	return _read_dir_meta(dir_name)
@@ -94,8 +118,8 @@ static func get_unit_meta(unit_id: String, star: int = 1) -> Dictionary:
 
 ## Offset (stored px, after the importer's scale) of the state's top-left relative to the
 ## feet anchor. Place the node at the feet and set Sprite2D.centered = false, offset = this.
-static func get_offset(unit_id: String, anim: String, star: int = 1) -> Vector2:
-	var meta := get_unit_meta(unit_id, star)
+static func get_offset(unit_id: String, anim: String, star: int = 1, variant: String = "") -> Vector2:
+	var meta := get_unit_meta(unit_id, star, variant)
 	var states: Dictionary = meta.get("states", {})
 	var src := resolve_state(states, anim)
 	if src.is_empty():
@@ -106,8 +130,8 @@ static func get_offset(unit_id: String, anim: String, star: int = 1) -> Vector2:
 
 ## Scale factor that makes the idle figure `target_px` tall. Apply to the node's scale.
 ## The idle scale is the base; a state's own scale is get_state_scale (base x figure scale).
-static func get_scale_for_height(unit_id: String, target_px: float, star: int = 1) -> float:
-	var meta := get_unit_meta(unit_id, star)
+static func get_scale_for_height(unit_id: String, target_px: float, star: int = 1, variant: String = "") -> float:
+	var meta := get_unit_meta(unit_id, star, variant)
 	var ref := float(meta.get("scale_ref_height", 0.0))
 	if ref <= 0.0:
 		return 1.0
@@ -116,8 +140,8 @@ static func get_scale_for_height(unit_id: String, target_px: float, star: int = 
 
 ## Per-state figure scale (importer): multiply the idle scale by this so the character in the
 ## state is as tall as the idle character. 1.0 when the state has no figure measurement.
-static func get_figure_scale(unit_id: String, anim: String, star: int = 1) -> float:
-	var states: Dictionary = get_unit_meta(unit_id, star).get("states", {})
+static func get_figure_scale(unit_id: String, anim: String, star: int = 1, variant: String = "") -> float:
+	var states: Dictionary = get_unit_meta(unit_id, star, variant).get("states", {})
 	var src := resolve_state(states, anim)
 	if src.is_empty():
 		return 1.0
@@ -125,28 +149,28 @@ static func get_figure_scale(unit_id: String, anim: String, star: int = 1) -> fl
 
 
 ## Node scale for an animation: idle base scale x the state's figure scale.
-static func get_state_scale(unit_id: String, anim: String, target_px: float, star: int = 1) -> float:
-	return get_scale_for_height(unit_id, target_px, star) * get_figure_scale(unit_id, anim, star)
+static func get_state_scale(unit_id: String, anim: String, target_px: float, star: int = 1, variant: String = "") -> float:
+	return get_scale_for_height(unit_id, target_px, star, variant) * get_figure_scale(unit_id, anim, star, variant)
 
 
 ## Idle character rectangle relative to the feet anchor, in unit px at `target_px` idle height.
 ## Position is the top-left; the bottom edge is the feet line (about 0). Empty Rect2 when no skin.
-static func get_figure_rect(unit_id: String, target_px: float, star: int = 1) -> Rect2:
-	var meta := get_unit_meta(unit_id, star)
+static func get_figure_rect(unit_id: String, target_px: float, star: int = 1, variant: String = "") -> Rect2:
+	var meta := get_unit_meta(unit_id, star, variant)
 	var states: Dictionary = meta.get("states", {})
 	if not states.has("idle") or not states["idle"].has("figure"):
 		return Rect2()
 	var fig: Array = states["idle"]["figure"]
-	var k := get_scale_for_height(unit_id, target_px, star)
+	var k := get_scale_for_height(unit_id, target_px, star, variant)
 	return Rect2(float(fig[0]) * k, float(fig[1]) * k,
 			(float(fig[2]) - float(fig[0])) * k, (float(fig[3]) - float(fig[1])) * k)
 
 
 ## Normalized hit times (0 = first frame, 1 = last frame) for skill 1..3, from the
 ## importer's frame-difference heuristic. Empty when no hit frames were recorded.
-static func skill_hit_times(unit_id: String, skill_idx: int, star: int = 1) -> Array[float]:
+static func skill_hit_times(unit_id: String, skill_idx: int, star: int = 1, variant: String = "") -> Array[float]:
 	var out: Array[float] = []
-	var meta := get_unit_meta(unit_id, star)
+	var meta := get_unit_meta(unit_id, star, variant)
 	var states: Dictionary = meta.get("states", {})
 	var key := "skill_%d" % skill_idx
 	if not states.has(key):
@@ -160,14 +184,14 @@ static func skill_hit_times(unit_id: String, skill_idx: int, star: int = 1) -> A
 
 ## True when the form really has this state (not a fallback). Use it to choose e.g. a
 ## procedural lunge when a skill gif is absent.
-static func has_real_state(unit_id: String, anim: String, star: int = 1) -> bool:
-	var states: Dictionary = get_unit_meta(unit_id, star).get("states", {})
+static func has_real_state(unit_id: String, anim: String, star: int = 1, variant: String = "") -> bool:
+	var states: Dictionary = get_unit_meta(unit_id, star, variant).get("states", {})
 	return states.has(anim)
 
 
 ## Animation/state names this form does not provide (e.g. "evade", "skill_2").
-static func get_missing_states(unit_id: String, star: int = 1) -> Array:
-	return get_unit_meta(unit_id, star).get("missing_states", [])
+static func get_missing_states(unit_id: String, star: int = 1, variant: String = "") -> Array:
+	return get_unit_meta(unit_id, star, variant).get("missing_states", [])
 
 
 ## Resolves an animation name to the state that provides it, following FALLBACK.
@@ -212,12 +236,32 @@ static func _root_meta(unit_id: String) -> Dictionary:
 	return _read_dir_meta(key)
 
 
-## Directory name (under assets/sprites/) of the form picked for `star`.
-static func _form_dir_for(unit_id: String, star: int) -> String:
+## Directory name (under assets/sprites/) of the form picked for `star` and `variant`.
+static func _form_dir_for(unit_id: String, star: int, variant: String = "") -> String:
 	var root_meta := _root_meta(unit_id)
 	if root_meta.is_empty():
 		return ""
-	return _form_dir(root_meta, star)
+	var v := _resolve_variant(root_meta, variant, star)
+	var target: Dictionary = root_meta
+	if v != "":
+		target = (root_meta.get("variants", {}) as Dictionary).get(v, root_meta)
+	return _form_dir(target, star)
+
+
+## Variant to use: an explicit name if it exists ("" if not), else variant_by_star[star],
+## else default_variant, else "" (plain set).
+static func _resolve_variant(root_meta: Dictionary, variant: String, star: int) -> String:
+	var vars: Dictionary = root_meta.get("variants", {})
+	if variant != "":
+		return variant if vars.has(variant) else ""
+	var by_star: Dictionary = root_meta.get("variant_by_star", {})
+	var cand := String(by_star.get(str(star), ""))
+	if cand != "" and vars.has(cand):
+		return cand
+	var dflt := String(root_meta.get("default_variant", ""))
+	if dflt != "" and vars.has(dflt):
+		return dflt
+	return ""
 
 
 static func _form_dir(root_meta: Dictionary, star: int) -> String:

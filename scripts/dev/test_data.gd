@@ -66,7 +66,7 @@ func _test_skill_fields() -> void:
 	check(bad_trigger.is_empty(), "every keyword skill has kw_trigger in {0,1,2} (bad: %s)" % str(bad_trigger))
 	check(bad_frames.is_empty(), "hit_frames length == coin_count for all skills (bad: %s)" % str(bad_frames))
 	check(nonkw_nonzero.is_empty(), "NONE skills have potency/count 0 (bad: %s)" % str(nonkw_nonzero))
-	check(_skills.size() == 120, "skill table has 30 units x 4 slots (%d entries)" % _skills.size())
+	check(_skills.size() == 176, "skill table has 44 units x 4 slots (%d entries)" % _skills.size())
 
 
 # ---------------------------------------------------------------- 2) §6.1 프로필
@@ -175,7 +175,7 @@ func _all_units() -> Array:
 	var out: Array = []
 	out.append_array(UnitTable.build_roster(skills))
 	out.append_array(UnitTable.build_enemies(skills))
-	out.append_array(UnitTable.build_enemy_gregors(skills))
+	out.append_array(UnitTable.build_enemy_personas(skills))
 	return out
 
 

@@ -480,7 +480,7 @@ func _test_creep_builder() -> void:
 	var f3 := CreepBuilder.build("creep_flex_3", 3)
 	check(f3.size() >= 4 and f3.size() <= 5, "creep_flex_3 has 4..5 units")
 	var el := CreepBuilder.build("elite_2", 3)
-	check(el.size() == 3 and DataRegistry.elite_gregor_ids().has(String(el[0]["unit_id"])), "elite_2: first unit is an elite gregor (3 units)")
+	check(el.size() == 3 and DataRegistry.enemy_elite_ids().has(String(el[0]["unit_id"])), "elite_2: first unit is an elite enemy persona (3 units)")
 	check(CreepBuilder.modifiers(1).get("enemy_kw_tier_cap", -1) == 1, "creep modifiers: enemy_kw_tier_cap = 1 on stage 1")
 	check(CreepBuilder.encounter_info("boss_f2")["stage"] == 2 and CreepBuilder.encounter_info("boss_f2")["kind"] == "boss", "encounter_info boss_f2 = stage 2 boss")
 

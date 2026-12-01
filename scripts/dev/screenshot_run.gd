@@ -73,6 +73,23 @@ func _run_battle_shots() -> void:
 		ally_stars = [1, 2, 1, 3]
 		enemy_ids = ["monster_g_chief_gregor", "monster_night_awl_capitano_gregor", "monster_ryogopa_assistant_gregor", "edgar_heir_gregor"]
 		enemy_stars = [1, 1, 2, 1]
+	# --allies=id:star,... / --enemies=id:star,... replace the lists above (star defaults to 1).
+	var a_arg := _arg_list("--allies=")
+	if not a_arg.is_empty():
+		ally_ids = []
+		ally_stars = []
+		for a in a_arg:
+			var pa := str(a).split(":")
+			ally_ids.append(pa[0])
+			ally_stars.append(int(pa[1]) if pa.size() > 1 else 1)
+	var e_arg := _arg_list("--enemies=")
+	if not e_arg.is_empty():
+		enemy_ids = []
+		enemy_stars = []
+		for e in e_arg:
+			var pe := str(e).split(":")
+			enemy_ids.append(pe[0])
+			enemy_stars.append(int(pe[1]) if pe.size() > 1 else 1)
 	var ps: Array = []
 	var es: Array = []
 	for i in ally_ids.size():
@@ -128,7 +145,8 @@ func _all_personas() -> Array:
 	var out: Array = []
 	var root := SpriteLibrary._root_dir()
 	for d in DirAccess.get_directories_at(root):
-		if FileAccess.file_exists(root + "/" + d + "/meta.json"):
+		# variant dirs (<key>__<variant>) are shown through their persona, not as boards of their own
+		if FileAccess.file_exists(root + "/" + d + "/meta.json") and not d.contains("__"):
 			out.append(d)
 	out.sort()
 	return out

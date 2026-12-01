@@ -30,7 +30,7 @@ static func build_generic(kind: String, stage: int, run_seed: int = 0, salt: int
 	var out: Array = []
 	if kind == "elite":
 		var n := CreepTable.elite_count(st)
-		var elite_ids := DataRegistry.elite_gregor_ids()
+		var elite_ids := DataRegistry.enemy_elite_ids()
 		out.append(_entry(elite_ids[rng.randi_range(0, elite_ids.size() - 1)], 1, cells[0]))
 		var pool := DataRegistry.enemy_pool(st, Enums.NodeType.BATTLE)
 		for i in range(1, n):

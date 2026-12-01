@@ -8,6 +8,19 @@
 - 공개 배포 전에는 반드시 팬 제작 아트로 교체하세요. 이 디렉터리를 그대로 포함한 빌드나 저장소를 공개하면 안 됩니다.
 - 원본 zip과 임포트 결과물을 저장소 밖(스크래치패드 등)에 두세요.
 
+## 한 번에 들이기 (권장)
+
+```bash
+# zip 파일들 또는 zip이 든 폴더(예: 업로드 폴더). 폴더는 바로 아래 *.zip만 읽는다.
+python3 -I tools/ingest_uploads.py /root/.claude/uploads/<세션>/  --contact-sheets <시트 폴더>
+python3 -I tools/ingest_uploads.py ~/Downloads/pack1.zip ~/Downloads/pack2.zip
+python3 -I tools/ingest_uploads.py <폴더> --dry-run      # 풀고 persona 목록만 보여 줌 (assets는 안 씀)
+```
+
+- zip마다 **새 빈 임시 폴더**에 안전하게 풉니다 (절대 경로·`..`·심볼릭 링크는 중단). 압축 안의 아무것도 실행하지 않습니다.
+- 그 다음 `import_sprites.py`를 실행하고, 발견한 persona의 `persona_key`, `unit_id`, 맵에 없는 persona(`unit_id null`)를 출력합니다.
+- 맵에 없는 persona가 나오면 아래 "새 persona 추가" 절차를 따르세요. 같은 명령을 다시 돌리면 `skins.json`이 갱신됩니다.
+
 ## 새 배치 임포트 방법
 
 저장소 루트에서 실행합니다 (`-I`로 사용자 site/환경을 무시합니다. Pillow와 numpy가 필요합니다).
@@ -46,6 +59,23 @@ python3 -I tools/import_sprites.py --src <폴더> --contact-sheets <시트 저�
 | skill_1..3 | `Skill_1.gif` ~ `Skill_3.gif` | 애니메이션 |
 | skill3_pose | `Skill3_Sprite.png` | 스킬 3 사용 중 정지 포즈 (1프레임) |
 | counter | `Counter.gif` | 반격 애니메이션 |
+| skill_N_enhanced | `Skill_1_Enhanced.gif`, `Skill_2_Enhanced.gif` | 강화 스킬 애니메이션. 없으면 `skill_N`으로 폴백 |
+| skill_3b | `Skill_3-2.gif` | 스킬 3의 두 번째 부분. 자동 연결은 하지 않음 (`skill_3` 뒤에 재생하는 것은 전투 뷰의 몫, 현재 미연결) |
+| counter (강화) | `Skill_Clashable_Counter_*.gif` | 반격 애니메이션의 강화판 파일명(오타 포함 패턴). `counter` 상태로 저장 |
+| counter_pose | `Enhanced_Counter_Sprite.png` | 반격 정지 포즈 (1프레임) |
+| skillN_pose | `SkillN_Enhanced_Attack_Sprite.png` (N=1,2) | 강화 공격 정지 포즈 (1프레임). `Skill3_Enhanced_Attack_Sprite.png`는 무시 (`skill3_pose`와 이름이 겹쳐 제외) |
+| idle2_pose | `Idle_2_Sprite.png` | 두 번째 대기 포즈 (1프레임, 선택) |
+| special_guard | `Special_Guard_Sprite.gif` | 특수 방어 애니메이션. 없으면 `guard`로 폴백 |
+| skillN (no underscore) | `Skill1.gif` ... `Skill3.gif` | `Skill_N`과 같은 상태로 인식 |
+
+### 파일명 변형: 접두사 세트 (variant)
+
+- 팩에 `Masked_`, `Procuration_`, `Reversed_` 같은 **접두사가 붙은 완전한 세트**가 있으면, 그것은 같은 persona의 **다른 스킨(변형)** 입니다. 접두사 단어(소문자)가 변형 이름이 됩니다.
+- 평범한 이름 세트가 기본 세트입니다. 기본 세트가 불완전하면 `persona_map.json`의 `default_variant`로 변형을 기본값으로 씁니다 (예: 검지 대행자는 평범한 세트에 `Skill_3`가 없어서 `procuration`이 기본).
+- `variant_by_star`(예: `{"2": "masked", "3": "masked"}`)는 별 등급에 따라 변형을 고릅니다 (T사 징수직은 2성 이상이 `masked`).
+- 무시하는 접두사: `Old_`, `AF_` (`IGNORED_PREFIXES`). `AF_2025_*` 중복 파일은 평범한 이름 파일이 있으면 그것을 씁니다.
+- 변형 출력 폴더는 `<key>__<variant>`입니다. 루트 `meta.json`에 `variants`, `default_variant`, `variant_by_star`가 들어갑니다. 변형의 크기 기준(`scale_ref_height`)은 기본 세트와 같게 맞춥니다. 그래서 변형을 바꿔도 화면 크기가 바뀌지 않습니다.
+
 
 - `AF_2025_*` 접두사가 붙은 중복 파일은 같은 상태의 평범한 이름 파일이 있으면 무시합니다 (예: `AF_2025_LCB_..._Idle_Animation.gif`는 `Idle_Animation.gif`가 있으면 쓰지 않음).
 - **폼(II_/III_)**: 파일 이름이 `II_`나 `III_`로 시작하면 해당 폼입니다. 접두사가 없으면 폼 I입니다. 예: `라만차랜드 신부 그레고르`는 폼 I(무접두사), `II_Idle_Animation.gif` 등이 있는 폼 II, `III_...` 폼 III로 나뉩니다.
@@ -67,37 +97,56 @@ python3 -I tools/import_sprites.py --src <폴더> --contact-sheets <시트 저�
 
 - `persona_key`: 출력 폴더 이름이 됩니다.
 - `unit_id`: 게임 유닛 ID. `null`이면 아직 연결 안 됨 (스킬/스프라이트는 임포트되지만 `skins.json`에는 안 들어감).
+- `default_variant`: (선택) 기본으로 쓸 변형 이름. 평범한 세트가 불완전할 때만 씁니다.
+- `variant_by_star`: (선택) `{"성급": "변형 이름"}`. 해당 별 등급에서 그 변형을 씁니다.
 - `note`: 사람이 읽는 메모 (JSON 주석 대용). 임포트는 무시합니다.
 - 맵에 없는 폴더는 ASCII 슬러그 키(영문/숫자가 없으면 폴더 이름의 해시)로 `unit_id: null`이 되어 임포트되고 경고가 출력됩니다. 이 경우 맵에 추가하세요.
 - 유닛 연결: `unit_id`를 바꾸고 다시 임포트하면 `skins.json`이 갱신됩니다. 한 유닛에 여러 폼이 있으면 같은 `unit_id`를 가진 persona 하나만 두고 폼은 폴더 안에서 처리합니다.
 
 `skins.json`은 `{ "unit_id": "persona_key" }` 형태이며, `unit_id`가 있는 항목으로만 만들어집니다.
 
-## 현재 매핑 (persona 17종)
+## 현재 매핑 (persona 33종: 그레고르 17 + 돈키호테 16)
 
-| 폴더 이름 | persona_key | unit_id | 구분 |
-|---|---|---|---|
-| 에드가 가문 승계자 그레고르 | `edgar_heir_gregor` | `edgar_heir_gregor` | 플레이어 |
-| 라만차랜드 신부 그레고르 | `lamancha_priest_gregor` | `gregor_priest` | 플레이어 |
-| LCB 수감자 그레고르 | `lcb_gregor` | `lcb_gregor` | 플레이어 |
-| 남부 리우 협회 6과 그레고르 | `liu6_gregor` | `liu_gregor` | 플레이어 |
-| 새벽 사무소 대표 그레고르 | `dawn_office_head_gregor` | `monster_dawn_office_head_gregor` | 적 전용 |
-| 불주먹 사무소 생존자 그레고르 | `firefist_survivor_gregor` | `monster_firefist_survivor_gregor` | 적 전용 |
-| G사 일등대리 그레고르 | `g_chief_gregor` | `monster_g_chief_gregor` | 적 전용 |
-| 흑수 - 사 그레고르 | `heuksu_sa_gregor` | `monster_heuksu_sa_gregor` | 적 전용 |
-| 흑운회 부조장 그레고르 | `heukunhoe_vice_gregor` | `monster_heukunhoe_vice_gregor` | 적 전용 |
-| LCE E.G.O AEDD 그레고르 | `lce_ego_aedd_gregor` | `monster_lce_ego_aedd_gregor` | 적 전용 |
-| 로보토미 E.G.O 램프 그레고르 | `lobotomy_lamp_ego_gregor` | `monster_lobotomy_lamp_ego_gregor` | 적 전용 |
-| 밤의 송곳 카피타노 그레고르 | `night_awl_capitano_gregor` | `monster_night_awl_capitano_gregor` | 적 전용 |
-| 장미스패너 공방 해결사 그레고르 | `rose_spanner_fixer_gregor` | `monster_rose_spanner_fixer_gregor` | 적 전용 |
-| 료.고.파. 조수 그레고르 | `ryogopa_assistant_gregor` | `monster_ryogopa_assistant_gregor` | 적 전용 |
-| 오트쿠튀르 르루주 B2F 타래둥지 그레고르 | `tarae_nest_b2f_gregor` | `monster_tarae_nest_b2f_gregor` | 적 전용 |
-| 쌍갈고리 해적단 부선장 그레고르 | `twin_hook_pirate_vice_gregor` | `monster_twin_hook_pirate_vice_gregor` | 적 전용 |
-| 남부 츠바이 협회 4과 그레고르 | `zwei4_gregor` | `zwei_gregor` | 플레이어 |
+`tools/persona_map.json`이 기준입니다. 역할과 스탯은 `resources/data/persona_units.gd` 표가 기준입니다. 이 표는 두 파일에서 만든 요약입니다.
 
-- 플레이어 유닛 3종(`lcb_gregor`, `zwei_gregor`, `edgar_heir_gregor`)은 로스터에 추가된 신규 유닛입니다. 나머지 `liu_gregor`, `gregor_priest`는 기존 유닛입니다.
-- `monster_*`는 적 전용 유닛(상점 제외)입니다. 유닛 ID와 persona 매핑은 `tools/persona_map.json`이 기준입니다.
-- 한 유닛에는 persona 하나만 연결합니다. 폼(II/III)은 같은 폴더 안에서 처리합니다.
+- 플레이어 유닛 7종: 그레고르 5 (`lcb_gregor`, `zwei_gregor`, `edgar_heir_gregor`, `liu_gregor`, `gregor_priest`), 돈키호테 2 (`lcb_donquixote`, `w_donquixote`). 상점에 들어갑니다.
+- 적 전용 26종 (`monster_<persona_key>`): 상점 제외, `sinner_id` -1. 일반 14 / 엘리트 12 (그레고르 7/5, 돈키호테 7/7).
+
+| 폴더 이름 | persona_key | unit_id | 구분 | 변형 | 메모 |
+|---|---|---|---|---|---|
+| 에드가 가문 승계자 그레고르 | `edgar_heir_gregor` | `edgar_heir_gregor` | 플레이어 |  | player unit (WUTHERING 4-cost, SINKING, range 2) |
+| 라만차랜드 신부 그레고르 | `lamancha_priest_gregor` | `gregor_priest` | 플레이어 |  | player unit (existing); 3 forms: I (no prefix), II_ (star 2), III_ (star 3) |
+| LCB 수감자 돈키호테 | `lcb_donquixote` | `lcb_donquixote` | 플레이어 |  | player unit (existing lcb_donquixote, BLEED); pack has AF_2025 duplicates and Old_Idle_Sprite (ignored) |
+| LCB 수감자 그레고르 | `lcb_gregor` | `lcb_gregor` | 플레이어 |  | player unit (LCB 1-cost, RUPTURE) |
+| 남부 리우 협회 6과 그레고르 | `liu6_gregor` | `liu_gregor` | 플레이어 |  | player unit (existing) |
+| W사 3등급 정리 요원 돈키호테 | `w_cleaner_donquixote` | `w_donquixote` | 플레이어 |  | player unit (existing w_donquixote, CHARGE) |
+| 남부 츠바이 협회 4과 그레고르 | `zwei4_gregor` | `zwei_gregor` | 플레이어 |  | player unit (ZWEI 3-cost, TREMOR) |
+| 동부 섕크 협회 3과 돈키호테 | `east_shank3_donquixote` | `monster_east_shank3_donquixote` | 적 전용 일반 |  | enemy-only normal (SINKING) |
+| 불주먹 사무소 생존자 그레고르 | `firefist_survivor_gregor` | `monster_firefist_survivor_gregor` | 적 전용 일반 |  | enemy-only normal (BURN); has Skill3_Sprite pose |
+| G사 일등대리 그레고르 | `g_chief_gregor` | `monster_g_chief_gregor` | 적 전용 일반 |  | enemy-only normal |
+| 검계 살수 돈키호테 | `gumgye_salsu_donquixote` | `monster_gumgye_salsu_donquixote` | 적 전용 일반 |  | enemy-only normal (POISE); z18 pack |
+| 흑수 - 미 돈키호테 | `heuksu_mi_donquixote` | `monster_heuksu_mi_donquixote` | 적 전용 일반 |  | enemy-only normal (RUPTURE, HEUKSU flavour); plain full set |
+| 흑운회 부조장 그레고르 | `heukunhoe_vice_gregor` | `monster_heukunhoe_vice_gregor` | 적 전용 일반 |  | enemy-only normal; folder was announced as 흑흑운회 부조장; actual name 흑운회 부조장 그레고르 |
+| 중지 작은 아우 돈키호테 | `middle_finger_donquixote` | `monster_middle_finger_donquixote` | 적 전용 일반 |  | enemy-only normal (BURN); plain full set |
+| N사 중간 망치 돈키호테 | `n_hammer_donquixote` | `monster_n_hammer_donquixote` | 적 전용 일반 |  | enemy-only normal (TREMOR); skill files Skill1.gif (no underscore); no Evade sprite |
+| 장미스패너 공방 해결사 그레고르 | `rose_spanner_fixer_gregor` | `monster_rose_spanner_fixer_gregor` | 적 전용 일반 |  | enemy-only normal; no Evade sprite |
+| 료.고.파. 조수 그레고르 | `ryogopa_assistant_gregor` | `monster_ryogopa_assistant_gregor` | 적 전용 일반 |  | enemy-only normal |
+| T사 3등급 징수직 직원 돈키호테 | `t_collector_donquixote` | `monster_t_collector_donquixote` | 적 전용 일반 | 별 2,3성 변형 masked | enemy-only normal (CHARGE); Masked_ set used at star 2+; Special_Guard gif |
+| 오트쿠튀르 르루주 B2F 타래둥지 그레고르 | `tarae_nest_b2f_gregor` | `monster_tarae_nest_b2f_gregor` | 적 전용 일반 |  | enemy-only normal; no Skill_*.gif; no Evade skill |
+| 쌍갈고리 해적단 부선장 그레고르 | `twin_hook_pirate_vice_gregor` | `monster_twin_hook_pirate_vice_gregor` | 적 전용 일반 |  | enemy-only normal (BLEED) |
+| 쐐기 사무소 해결사 돈키호테 | `wedge_office_donquixote` | `monster_wedge_office_donquixote` | 적 전용 일반 |  | enemy-only normal (POISE); no Skill_3 (falls back to skill_2); Idle_2_Sprite pose |
+| 오트쿠튀르 르누아르 브랜드 매니저 돈키호테 | `couture_renoir_donquixote` | `monster_couture_renoir_donquixote` | 적 전용 엘리트 |  | enemy-only elite (BLEED); plain full set |
+| 새벽 사무소 대표 그레고르 | `dawn_office_head_gregor` | `monster_dawn_office_head_gregor` | 적 전용 엘리트 |  | enemy-only elite (RUPTURE); has Counter.gif |
+| 검지 대행자 - 개화 E.G.O 대행 돈키호테 | `gumji_proxy_donquixote` | `monster_gumji_proxy_donquixote` | 적 전용 엘리트 | 기본 변형 procuration | enemy-only elite (SINKING); plain set lacks Skill_3, default is the Procuration_ set |
+| 흑수 - 사 그레고르 | `heuksu_sa_gregor` | `monster_heuksu_sa_gregor` | 적 전용 엘리트 |  | enemy-only elite (BLEED); pack folder name has " - " |
+| 라만차랜드 실장 돈키호테 | `lamancha_jangsil_donquixote` | `monster_lamancha_jangsil_donquixote` | 적 전용 엘리트 |  | enemy-only elite (BLEED, strongest); Enhanced skill gifs; Clashable counter |
+| LCE E.G.O AEDD 그레고르 | `lce_ego_aedd_gregor` | `monster_lce_ego_aedd_gregor` | 적 전용 엘리트 |  | enemy-only elite (BURN) |
+| 로보토미 E.G.O 램프 그레고르 | `lobotomy_lamp_ego_gregor` | `monster_lobotomy_lamp_ego_gregor` | 적 전용 엘리트 |  | enemy-only elite (TREMOR) |
+| 로보토미 E.G.O 초롱 돈키호테 | `lobotomy_lantern_donquixote` | `monster_lobotomy_lantern_donquixote` | 적 전용 엘리트 |  | enemy-only elite (TREMOR); plain full set |
+| 로보토미 E.G.O 사랑과 증오의 이름으로 돈키호테 | `lobotomy_love_hate_donquixote` | `monster_lobotomy_love_hate_donquixote` | 적 전용 엘리트 |  | enemy-only elite (RUPTURE, strongest); Skill_3-2 part; Reversed_ alternate set |
+| 밤의 송곳 카피타노 그레고르 | `night_awl_capitano_gregor` | `monster_night_awl_capitano_gregor` | 적 전용 엘리트 |  | enemy-only elite (CHARGE) |
+| 남부 섕크 협회 5과 부장 돈키호테 | `south_shank5_donquixote` | `monster_south_shank5_donquixote` | 적 전용 엘리트 |  | enemy-only elite (RUPTURE) |
+| 남부 시 협회 5과 부장 돈키호테 | `south_si5_donquixote` | `monster_south_si5_donquixote` | 적 전용 엘리트 |  | enemy-only elite (BURN) |
 
 ## 출력 구조
 
@@ -112,6 +161,7 @@ assets/sprites/
     counter/..., skill3_pose/...
   <persona_key>_ii/              폼 II (있을 때)
   <persona_key>_iii/             폼 III (있을 때)
+  <persona_key>__<variant>/      변형 세트 (같은 구조: 폼 I, _ii, _iii)
 ```
 
 `meta.json` 주요 필드:
@@ -159,6 +209,8 @@ assets/sprites/
 
 모든 메서드는 static이며 autoload가 없습니다. `star`(1~3)는 폼을 고르며, 기본값은 1입니다. 해당 폼이 없으면 `star` 이하의 가장 높은 폼, 그것도 없으면 가장 낮은 폼을 씁니다.
 
+- 변형: 모든 `get_*`는 마지막 인수로 `variant: String = ""`를 받습니다. `""`는 자동 선택입니다 (`variant_by_star[star]` -> `default_variant` -> 평범한 세트). 이름을 주면 그 변형을 쓰고, 없는 이름이면 평범한 세트를 씁니다. 한 유닛의 프레임·오프셋·스케일은 항상 같은 변형에서 옵니다.
+- `get_variants(unit_id) -> Array`, `get_resolved_variant(unit_id, star=1, variant="") -> String`
 - `has_skin(unit_id, star=1) -> bool`
 - `get_frames(unit_id, star=1) -> SpriteFrames` (캐시됨, 이미지는 `Image.load_from_file` + `ImageTexture`, 없으면 `null`)
 - `get_unit_meta(unit_id, star=1) -> Dictionary` (`get_meta`는 Godot `Object.get_meta`와 충돌하므로 사용 불가)
@@ -169,10 +221,28 @@ assets/sprites/
 - `get_missing_states(unit_id, star=1) -> Array`
 - `resolve_state(states, anim) -> String`: 폴백 체인을 따라 실제 상태 이름을 찾습니다.
 
-애니메이션 이름: `idle`, `move`, `hurt`, `guard`, `evade`, `dead`, `skill_1`, `skill_2`, `skill_3`, `skill3_pose`, `counter`.
+애니메이션 이름: `idle`, `move`, `hurt`, `guard`, `evade`, `dead`, `special_guard`, `skill_1`, `skill_1_enhanced`, `skill_2`, `skill_2_enhanced`, `skill_3`, `skill_3b`, `skill1_pose`, `skill2_pose`, `skill3_pose`, `counter`, `counter_pose`, `idle2_pose`.
 - 루프: `idle`, `move`. 나머지는 1회 재생.
-- 폴백: `move`/`hurt`/`guard` -> idle, `evade` -> guard -> idle, `dead` -> hurt -> idle, `skill_1..3`/`skill3_pose` -> idle, `counter` -> skill_1 -> idle. 스킬이 없을 때 절차적 돌진 등은 `has_real_state`로 판단하세요.
+- 폴백: `move`/`hurt`/`guard` -> idle, `evade` -> guard -> idle, `dead` -> hurt -> idle, `special_guard` -> guard -> idle, `skill_1` -> idle, `skill_2` -> idle, `skill_3` -> skill_2 -> idle (스킬 3이 없는 쐐기 사무소 해결사), `skill_N_enhanced` -> `skill_N` -> idle, `skillN_pose`/`skill3_pose` -> idle, `counter` -> skill_1 -> idle, `counter_pose` -> counter. `skill_3b`와 `idle2_pose`는 폴백이 없습니다 (있을 때만 재생). 스킬이 없을 때 절차적 돌진 등은 `has_real_state`로 판단하세요.
 - 프레임 시간은 `durations_ms`를 쓰며, 애니메이션 속도 1000fps에 프레임 배율로 넣어 재생 시간이 ms와 같게 맞춰져 있습니다.
+
+## 새 persona 추가 (한 행 작업)
+
+1. `resources/data/persona_units.gd`의 `ROWS`에 행 1개를 추가합니다: `key`(persona_key), `folder`(폴더 이름), `sinner`, `role`, `unit_id`, `name`, `cost`, `hp`, `atk`, `range`, `speed`, `kw`(키워드), `tier`(`mon`|`elite`), `color`, `names`(스킬 4개), 선택 `coins`(s1..s3), `kw_slot_limit`.
+   - `role`: `"player"`(로스터 유닛 매핑만; 유닛 자체는 `UnitTable.build_roster`), `ROLE_NORMAL`(적 일반 1~2코, BATTLE/크립 풀), `ROLE_ELITE`(적 엘리트 3코, ELITE 노드·보스 호위 풀), `ROLE_BOSS_ESCORT`(보스 호위 전용).
+   - 적 스탯 기준: 일반 1코 480/48, 2코 700/55, 엘리트 3코 1050/80 (엘리트는 약 1.5배 졸개).
+   - `coins`: 스킬 gif 프레임 수 `f`에 대해 `clamp((f + 2) / 4, 2, 5)`로 정했습니다 (돈키호테 행은 이 규칙).
+2. `tools/persona_map.json`에 폴더 이름 키로 행을 추가합니다 (`persona_key`, `sinner`, `unit_id`, 선택 `default_variant` / `variant_by_star`).
+3. `python3 -I tools/ingest_uploads.py <zip>`으로 임포트합니다 (또는 `import_sprites.py`).
+4. 검사: `godot --headless --path . res://scripts/dev/test_persona_table.tscn` (행 ↔ 맵 ↔ 스킨 ↔ 풀 일치). 실패하면 `persona_key`와 `unit_id`가 두 파일에서 같은지 확인하세요.
+
+적 전용 행은 상점 풀에 들어가지 않습니다 (`monster_` 접두사, `sinner_id` -1). 일반/엘리트 풀 `DataRegistry.enemy_normal_ids()` / `enemy_elite_ids()`와 보스 풀에 자동으로 들어갑니다.
+
+## 알려진 한계
+
+- `skill_3b`(스킬 3의 두 번째 부분)는 스프라이트 상태로만 저장합니다. 전투 뷰가 `skill_3` 뒤에 이어 재생하도록 연결하지 않았습니다 (`has_animation("skill_3b")`로 확인 가능).
+- `Skill3_Enhanced_Attack_Sprite.png`는 무시합니다 (이름이 `skill3_pose`와 겹칩니다).
+- 스킬 히트 프레임 휴리스틱은 근사치입니다 (돈키호테 팩 일부는 두 개 이상의 타격이 한 장면에 몰려 있습니다).
 
 ## 검증
 
