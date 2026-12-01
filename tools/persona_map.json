@@ -444,5 +444,101 @@
     "sinner": "rodion",
     "unit_id": "monster_heuksu_sa_rodion",
     "note": "enemy-only normal (BLEED, HEUKSU flavour)"
+  },
+  "LCB 수감자 료슈": {
+    "persona_key": "lcb_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_lcb_ryoshu",
+    "note": "enemy-only normal (SINKING); pack has AF_2025 and C9_ duplicates (ignored)"
+  },
+  "N사 E.G.O 경멸, 경외 료슈": {
+    "persona_key": "n_ego_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_n_ego_ryoshu",
+    "note": "enemy-only elite (POISE); Gaze_ variant set (no skills, plain skills used)"
+  },
+  "LCCB 대리 료슈": {
+    "persona_key": "lccb_deputy_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_lccb_deputy_ryoshu",
+    "note": "enemy-only normal (CHARGE)"
+  },
+  "20구 유로지비 료슈": {
+    "persona_key": "district20_eurojibi_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_district20_eurojibi_ryoshu",
+    "note": "enemy-only normal (BLEED)"
+  },
+  "로보토미 E.G.O 잔향 · 외로움 료슈": {
+    "persona_key": "lobotomy_loneliness_ego_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_lobotomy_loneliness_ego_ryoshu",
+    "note": "enemy-only elite (TREMOR); has Skill_1_-_2 gif (ignored)"
+  },
+  "남부 세븐 협회 6과 료슈": {
+    "persona_key": "south_seven6_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_south_seven6_ryoshu",
+    "note": "enemy-only normal (BURN)"
+  },
+  "거미집의 검 료슈": {
+    "persona_key": "spider_sword_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_spider_sword_ryoshu",
+    "note": "enemy-only normal (BLEED); Skill_2_-_2 gif (ignored)"
+  },
+  "W사 3등급 정리 요원 료슈": {
+    "persona_key": "w_cleaner_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "w_ryoshu",
+    "note": "player unit (existing w_ryoshu, CHARGE)"
+  },
+  "남부 리우 협회 4과 료슈": {
+    "persona_key": "liu4_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_liu4_ryoshu",
+    "note": "enemy-only normal (BURN)"
+  },
+  "에드가 가문 치프 버틀러 료슈": {
+    "persona_key": "edgar_butler_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_edgar_butler_ryoshu",
+    "note": "enemy-only elite (SINKING)"
+  },
+  "오트쿠튀르 르누아르 신발관 료슈": {
+    "persona_key": "couture_renoir_shoe_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_couture_renoir_shoe_ryoshu",
+    "note": "enemy-only normal (POISE)"
+  },
+  "로보토미 E.G.O 적안 · 참회 료슈": {
+    "persona_key": "lobotomy_red_eyes_ego_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_lobotomy_red_eyes_ego_ryoshu",
+    "note": "enemy-only elite (RUPTURE); Alert_ and Devouring_ variant sets (long E.G.O prefixed names)"
+  },
+  "료.고.파. 주방장 료슈": {
+    "persona_key": "ryogopa_chef_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_ryogopa_chef_ryoshu",
+    "note": "enemy-only normal (POISE); no Evade gif"
+  },
+  "흑수 - 묘 료슈": {
+    "persona_key": "heuksu_mao_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_heuksu_mao_ryoshu",
+    "note": "enemy-only normal (RUPTURE, HEUKSU flavour); Heishou_Pack Counter file ignored"
+  },
+  "흑운회 와카슈 료슈": {
+    "persona_key": "heukunhoe_wakashu_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_heukunhoe_wakashu_ryoshu",
+    "note": "enemy-only normal (BLEED, HEUKSU flavour)"
+  },
+  "홍원 방랑무사 료슈": {
+    "persona_key": "hongwon_wanderer_ryoshu",
+    "sinner": "ryoshu",
+    "unit_id": "monster_hongwon_wanderer_ryoshu",
+    "note": "enemy-only normal (RUPTURE, HONGWON flavour)"
   }
 }
