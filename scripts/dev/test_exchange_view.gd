@@ -106,7 +106,10 @@ func _t1_offset_to_target_and_back() -> void:
 	_run_for(b, 0.25)
 	var cw := b.grid.cell_to_world(ua.cell)
 	var off := ua.position - cw
-	check(absf(off.x - 28.0) < 0.5 and absf(off.y) < 0.5, "진입 후 접촉 오프셋 (28, 0) 도달 (측정 %.2f, %.2f)" % [off.x, off.y])
+	# 기대 미끄러짐은 몸 폭에서 도출한다(스킨 없으면 28 px 고정, 스킨 있으면 몸 간격 기준).
+	var offs_w: Array = EngageRules.contact_offsets_w(ua.cell, b.engage.pairs[0].b.cell, int(ua.team), ua.contact_width(), b.engage.pairs[0].b.contact_width())
+	var want_x: float = float(offs_w[0].x)
+	check(absf(off.x - want_x) < 0.5 and absf(off.y) < 0.5, "진입 후 접촉 오프셋 (%.2f, 0) 도달 (측정 %.2f, %.2f)" % [want_x, off.x, off.y])
 	b.engage.dissolve_pair(p, &"end")
 	_run_for(b, 0.05)
 	var mid := ua.position.x - cw.x

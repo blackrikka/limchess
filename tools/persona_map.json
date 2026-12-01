@@ -163,13 +163,13 @@
     "unit_id": "lcb_donquixote",
     "note": "player unit (existing lcb_donquixote, BLEED); pack has AF_2025 duplicates and Old_Idle_Sprite (ignored)",
     "state_scale": {
-      "skill_1": 0.44,
-      "skill_2": 0.44,
-      "skill_3": 0.264,
-      "move": 0.37,
-      "hurt": 0.517,
-      "guard": 0.483,
-      "evade": 0.489
+      "move": 0.805,
+      "hurt": 0.868,
+      "guard": 0.852,
+      "evade": 0.845,
+      "skill_1": 0.821,
+      "skill_2": 0.838,
+      "skill_3": 0.761
     }
   },
   "N사 중간 망치 돈키호테": {
@@ -491,7 +491,10 @@
     "persona_key": "w_cleaner_ryoshu",
     "sinner": "ryoshu",
     "unit_id": "w_ryoshu",
-    "note": "player unit (existing w_ryoshu, CHARGE)"
+    "note": "player unit (existing w_ryoshu, CHARGE)",
+    "state_scale": {
+      "idle": 1.082
+    }
   },
   "남부 리우 협회 4과 료슈": {
     "persona_key": "liu4_ryoshu",
@@ -1013,7 +1016,11 @@
     "persona_key": "otis_barber",
     "sinner": "otis",
     "unit_id": "otis_barber",
-    "note": "player unit (explicit mapping, generated)"
+    "note": "player unit (explicit mapping, generated)",
+    "state_scale": {
+      "skill_1": 0.58,
+      "skill_2": 0.61
+    }
   },
   "약지 점묘파 스튜던트 오티스": {
     "persona_key": "ring_finger_pointillist_student_otis",

@@ -116,7 +116,10 @@ func _e6_contact_geometry() -> void:
 	var ua = p.a
 	var ub = p.b
 	var d: float = ua.position.distance_to(ub.position)
-	check(absf(d - 64.0) <= 1.0, "진입 후 200 ms 시각 거리 64 ± 1 px (측정 %.2f)" % d)
+	# 기대값은 몸 폭에서 도출한다(스킨 없으면 폭 0 → 고정 28 px 미끄러짐 = 거리 64; 스킨 있으면 몸 간격 BODY_GAP 기준).
+	var offs_w: Array = EngageRules.contact_offsets_w(ua.cell, ub.cell, int(ua.team), ua.contact_width(), ub.contact_width())
+	var want_d: float = EngageRules.CELL_W - 2.0 * float(offs_w[0].x)
+	check(absf(d - want_d) <= 1.0, "진입 후 200 ms 시각 거리 %.1f ± 1 px (측정 %.2f, 몸 폭 %.1f/%.1f)" % [want_d, d, ua.contact_width(), ub.contact_width()])
 	check(b.engage.is_engaged(ua) and b.engage.is_engaged(ub), "진입 후 200 ms에도 교전 유지")
 	b.engage.dissolve_pair(p, &"end")
 	_run_for(b, 0.18)
