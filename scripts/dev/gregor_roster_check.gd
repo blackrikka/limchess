@@ -53,7 +53,7 @@ func _test_persona_ids() -> void:
 	if f == null:
 		return
 	var m: Dictionary = JSON.parse_string(f.get_as_text())
-	check(m.size() == 33, "persona map has 33 folders (%d)" % m.size())
+	check(m.size() == 49, "persona map has 49 folders (%d)" % m.size())
 	var missing := []
 	var ids := {}
 	for k in m:
@@ -64,7 +64,7 @@ func _test_persona_ids() -> void:
 		else:
 			ids[uid] = true
 	check(missing.is_empty(), "all persona unit_ids resolve via get_unit (missing: %s)" % str(missing))
-	check(ids.size() == 33, "one persona per unit id (%d unique)" % ids.size())
+	check(ids.size() == 49, "one persona per unit id (%d unique)" % ids.size())
 	check(_dr().all_units().size() == 15, "player roster has 15 units (%d)" % _dr().all_units().size())
 
 

@@ -4,3 +4,4 @@ assets/sprites/
 .godot_import.log
 __pycache__/
 *.pyc
+assets/sprite_parts/

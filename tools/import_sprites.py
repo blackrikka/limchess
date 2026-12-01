@@ -74,17 +74,23 @@ LOGICAL = {
     "skill3_pose": ["skill3_pose"],
     "counter": ["counter"],
     "counter_pose": ["counter_pose"],
+    "critique": ["critique"],
+    "critique_idle": ["critique_idle"],
+    "mask_on": ["mask_on"],
 }
 # States whose absence is reported in missing_states (the others are optional extras).
 EXPECTED_STATES = ["idle", "move", "hurt", "guard", "evade", "dead", "skill_1", "skill_2", "skill_3"]
 # Only these are animated sequences that get hit-frame detection.
-HIT_STATES = {"skill_1", "skill_2", "skill_3", "skill_3b", "skill_1_enhanced", "skill_2_enhanced", "counter"}
+HIT_STATES = {"skill_1", "skill_2", "skill_3", "skill_3b", "skill_1_enhanced", "skill_2_enhanced", "counter", "critique"}
 
 # (source key, filename regex on the lowercased name without form/variant prefix)
 STATE_RULES = [
     ("idle_gif", r"idle_animation\.gif"),
     ("idle_static", r"idle_sprite\.png"),
-    ("idle2_pose", r"idle_2_sprite\.png"),
+    ("idle2_pose", r"idle_?2_sprite\.png"),
+    ("critique_idle", r"critique_idle_animation\.gif"),
+    ("critique", r"critique\.gif"),
+    ("mask_on", r"mask\.gif"),
     ("move", r"moving_sprite\.png"),
     ("hurt", r"hurt_sprite\.png"),
     ("guard", r"guard_sprite\.png"),
@@ -120,6 +126,70 @@ def _match_state(low: str):
     return None
 
 
+# Leading words that modify a state instead of naming a skin: 'Critique_Idle_Animation.gif'.
+# Maps (modifier, plain state) -> state name.
+MODIFIER_STATES = {"critique": {"idle_gif": "critique_idle"}}
+
+
+def _match_prefixed(low: str):
+    """'Masked_Idle_Sprite.png' -> ('idle_static', False, 'masked'); 'Critique_Masked_Idle_Animation.gif' ->
+    ('critique_idle', False, 'masked'). Returns (key, is_af, variant) or None."""
+    m = VARIANT_PREFIX.match(low)
+    if not m or m.group(1) in IGNORED_PREFIXES:
+        return None
+    word, rest = m.group(1), low[m.end():]
+    hit = _match_state(rest)
+    if hit:
+        return hit[0], hit[1], word
+    if word in MODIFIER_STATES:
+        m2 = VARIANT_PREFIX.match(rest)
+        if m2 and m2.group(1) not in IGNORED_PREFIXES:
+            hit2 = _match_state(rest[m2.end():])
+            if hit2 and hit2[0] in MODIFIER_STATES[word]:
+                return MODIFIER_STATES[word][hit2[0]], hit2[1], m2.group(1)
+    return None
+
+
+def _match_any(low: str):
+    """Plain match, then one variant/modifier prefix."""
+    hit = _match_state(low)
+    if hit:
+        return hit[0], hit[1], ""
+    p = _match_prefixed(low)
+    return p
+
+
+def _match_with_noise(low: str):
+    """Last resort for long file names: a long title prefix ('Lobotomy_EGO_..._Rodion_') and/or a
+    trailing variant tag after the state ('..._Idle_Animation_Despair.gif'). The title prefix is only
+    dropped when it has at least 3 words, so short names are never reinterpreted."""
+    hit = _match_any(low)
+    if hit:
+        return hit
+    stem, dot, ext = low.rpartition(".")
+    if not dot:
+        return None
+    toks = stem.split("_")
+    # Plain state names first at every title offset, so a title word ('..._Rodion_Skill_1') is never
+    # mistaken for a variant prefix; variant prefixes are only tried when no plain name matches.
+    for pass_plain in (True, False):
+        for k in range(3, len(toks)):
+            cand = "_".join(toks[k:]) + "." + ext
+            hit = _match_state(cand) if pass_plain else _match_prefixed(cand)
+            if hit:
+                return (hit[0], hit[1], "") if pass_plain else hit
+    # trailing tag: '<core>_<tag>.ext' where core matches
+    for k in range(0, len(toks) - 1):
+        cand_stem = "_".join(toks[k:-1])
+        cand = cand_stem + "." + ext
+        if k > 0 and k < 3:
+            continue
+        hit = _match_any(cand)
+        if hit and hit[2] == "":
+            return hit[0], hit[1], toks[-1]
+    return None
+
+
 def classify(name: str):
     """Return (variant, form, source_key, is_af_duplicate) for a sprite file name, or None.
 
@@ -133,17 +203,10 @@ def classify(name: str):
     if m:
         form = {"II": 2, "III": 3}[m.group(1)]
         rest = name[m.end():]
-    variant = ""
-    hit = _match_state(rest.lower())
-    if hit is None:
-        m2 = VARIANT_PREFIX.match(rest)
-        if m2 and m2.group(1).lower() not in IGNORED_PREFIXES:
-            hit = _match_state(rest[m2.end():].lower())
-            if hit is not None:
-                variant = m2.group(1).lower()
+    hit = _match_with_noise(rest.lower())
     if hit is None:
         return None
-    key, is_af = hit
+    key, is_af, variant = hit
     return variant, form, key, is_af
 
 
@@ -202,6 +265,36 @@ def find_persona_dirs(root: Path) -> list[Path]:
     return found
 
 
+def merge_persona_parts(name: str, parts: list[Path], tmp: Path, idx: int) -> Path:
+    """Union of several folders that hold parts of one persona (same folder name in two packs).
+
+    A file present in several parts is taken from the largest copy; differing duplicates are
+    reported as conflicts. Nothing is executed; files are only copied.
+    """
+    dest = tmp / f"merged{idx:03d}" / name
+    dest.mkdir(parents=True, exist_ok=True)
+    sources: dict[str, Path] = {}
+    for part in parts:
+        for dirpath, _, files in os.walk(part):
+            for f in files:
+                src = Path(dirpath) / f
+                rel = nfc(str(src.relative_to(part)))
+                if rel not in sources:
+                    sources[rel] = src
+                    continue
+                cur = sources[rel]
+                if src.stat().st_size != cur.stat().st_size or src.read_bytes() != cur.read_bytes():
+                    print(f"  conflict in '{name}': {rel} differs between parts; keeping the larger file")
+                    if src.stat().st_size > cur.stat().st_size:
+                        sources[rel] = src
+    for rel, src in sources.items():
+        out = dest / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, out)
+    print(f"  merged {len(parts)} part(s) of '{name}': {len(sources)} file(s)")
+    return dest
+
+
 def discover(srcs: list[str], tmp: Path) -> list[Path]:
     roots: list[Path] = []
     zip_idx = 0
@@ -221,16 +314,24 @@ def discover(srcs: list[str], tmp: Path) -> list[Path]:
             roots.append(p)
         else:
             print(f"warning: --src not found: {s}", file=sys.stderr)
-    personas: list[Path] = []
-    seen_names: set[str] = set()
+    # Group persona folders by name: the same name in several packs means parts of one persona.
+    groups: dict[str, list[Path]] = {}
+    order: list[str] = []
     for r in roots:
         for d in find_persona_dirs(r):
             n = nfc(d.name)
-            if n in seen_names:
-                print(f"warning: duplicate persona folder name, skipping {d}", file=sys.stderr)
-                continue
-            seen_names.add(n)
-            personas.append(d)
+            if n not in groups:
+                groups[n] = []
+                order.append(n)
+            if d not in groups[n]:
+                groups[n].append(d)
+    personas: list[Path] = []
+    for i, n in enumerate(order):
+        parts = groups[n]
+        if len(parts) == 1:
+            personas.append(parts[0])
+        else:
+            personas.append(merge_persona_parts(n, parts, tmp, i))
     return personas
 
 
@@ -353,16 +454,42 @@ def figure_bounds(im: Image.Image):
     )
 
 
+def common_word_prefix(names: list[str]) -> str:
+    """Longest prefix shared by every name, cut after its last '_' (e.g. a long pack title + '_')."""
+    if not names:
+        return ""
+    cp = os.path.commonprefix(names)
+    if "_" not in cp:
+        return ""
+    return cp[: cp.rfind("_") + 1]
+
+
 def choose_files(pdir: Path) -> dict:
-    """Map (variant, form, source_key) -> chosen file path. Plain names beat AF_2025_ duplicates."""
+    """Map (variant, form, source_key) -> chosen file path. Plain names beat AF_2025_ duplicates.
+
+    A prefix shared by ALL files of the persona folder (e.g. 'The_House_of_Spiders_..._Rodion_')
+    is stripped before state matching, but only when stripping makes more files match.
+    """
+    all_files = [(dirpath, f) for dirpath, _, files in os.walk(pdir) for f in files]
+    names = [nfc(f) for _, f in all_files]
+    prefix = common_word_prefix(names)
+    if prefix:
+        plain_hits = sum(1 for n in names if classify(n) is not None)
+        stripped_hits = sum(1 for n in names if n.startswith(prefix) and classify(n[len(prefix):]) is not None)
+        if stripped_hits <= plain_hits:
+            prefix = ""
+    if prefix:
+        print(f"  common file prefix stripped: '{prefix}'")
     cands: dict[tuple[str, int, str], list[tuple[bool, str, Path]]] = {}
-    for dirpath, _, files in os.walk(pdir):
-        for f in files:
-            c = classify(f)
-            if c is None:
-                continue
-            variant, form, key, is_af = c
-            cands.setdefault((variant, form, key), []).append((is_af, nfc(f), Path(dirpath) / f))
+    for dirpath, f in all_files:
+        name = nfc(f)
+        if prefix and name.startswith(prefix):
+            name = name[len(prefix):]
+        c = classify(name)
+        if c is None:
+            continue
+        variant, form, key, is_af = c
+        cands.setdefault((variant, form, key), []).append((is_af, nfc(f), Path(dirpath) / f))
     chosen = {}
     for k, lst in cands.items():
         lst.sort(key=lambda t: (t[0], t[1]))

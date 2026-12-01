@@ -62,7 +62,7 @@ func _run() -> void:
 func _test_table_rows() -> void:
 	print("[persona table rows]")
 	var rows := PersonaUnits.rows()
-	_check(rows.size() == 33, "PersonaUnits has 33 rows (%d)" % rows.size())
+	_check(rows.size() == 49, "PersonaUnits has 49 rows (%d)" % rows.size())
 	var keys := {}
 	var uids := {}
 	var unresolved := []
@@ -75,13 +75,13 @@ func _test_table_rows() -> void:
 		var role := String(r["role"])
 		if role != "player" and role not in ["enemy_normal", "enemy_elite", "enemy_boss_escort"]:
 			bad_roles.append(role)
-	_check(keys.size() == 33, "persona keys are unique (%d)" % keys.size())
-	_check(uids.size() == 33, "unit ids are unique (%d)" % uids.size())
+	_check(keys.size() == 49, "persona keys are unique (%d)" % keys.size())
+	_check(uids.size() == 49, "unit ids are unique (%d)" % uids.size())
 	_check(unresolved.is_empty(), "every row's unit_id resolves via DataRegistry.get_unit (missing %s)" % str(unresolved))
 	_check(bad_roles.is_empty(), "every row has a known role (bad %s)" % str(bad_roles))
 
 	var enemy_rows := PersonaUnits.enemy_rows()
-	_check(enemy_rows.size() == 26, "26 enemy-only persona rows (%d)" % enemy_rows.size())
+	_check(enemy_rows.size() == 40, "40 enemy-only persona rows (%d)" % enemy_rows.size())
 	var sinner_bad := 0
 	var stat_bad := 0
 	var coin_bad := 0
@@ -150,8 +150,8 @@ func _test_pools() -> void:
 	print("[enemy pools]")
 	var normal: Array[String] = _dr().enemy_normal_ids()
 	var elite: Array[String] = _dr().enemy_elite_ids()
-	_check(normal.size() == 14, "enemy_normal_ids has 14 units (%d)" % normal.size())
-	_check(elite.size() == 12, "enemy_elite_ids has 12 units (%d)" % elite.size())
+	_check(normal.size() == 22, "enemy_normal_ids has 22 units (%d)" % normal.size())
+	_check(elite.size() == 18, "enemy_elite_ids has 18 units (%d)" % elite.size())
 	_check(DQ_ENHANCED in elite and DQ_MASKED in normal and DQ_PROCURATION in elite,
 		"new donquixote personas are in the normal / elite pools (table-driven)")
 	var overlap := 0

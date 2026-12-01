@@ -201,5 +201,105 @@
     "sinner": "donquixote",
     "unit_id": "monster_heuksu_mi_donquixote",
     "note": "enemy-only normal (RUPTURE, HEUKSU flavour); plain full set"
+  },
+  "N사 중간 망치 로쟈": {
+    "persona_key": "n_hammer_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_n_hammer_rodion",
+    "note": "enemy-only normal (TREMOR); no Evade sprite"
+  },
+  "R사 제 4무리 순록팀 로쟈": {
+    "persona_key": "reindeer4_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_reindeer4_rodion",
+    "note": "enemy-only elite (CHARGE); Helmet_ set at star 2+",
+    "variant_by_star": {
+      "2": "helmet",
+      "3": "helmet"
+    }
+  },
+  "T사 2등급 징수직 직원 로쟈": {
+    "persona_key": "t_collector2_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_t_collector2_rodion",
+    "note": "enemy-only normal (BLEED)"
+  },
+  "거미집 엄지 아비 로쟈": {
+    "persona_key": "spider_thumb_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_spider_thumb_rodion",
+    "note": "enemy-only elite (SINKING); every file has the same long English prefix (stripped by the importer)"
+  },
+  "LCCB 대리 로쟈": {
+    "persona_key": "lccb_deputy_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_lccb_deputy_rodion",
+    "note": "enemy-only normal (RUPTURE); no Evade sprite"
+  },
+  "남부 리우 협회 4과 부장 로쟈": {
+    "persona_key": "liu4_rodion",
+    "sinner": "rodion",
+    "unit_id": "liu_roja",
+    "note": "player unit (existing liu_roja)"
+  },
+  "남부 츠바이 협회 5과 로쟈": {
+    "persona_key": "zwei5_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_zwei5_rodion",
+    "note": "enemy-only elite (TREMOR)"
+  },
+  "라만차랜드 공주 로쟈": {
+    "persona_key": "lamancha_princess_rodion",
+    "sinner": "rodion",
+    "unit_id": "roja_princess",
+    "note": "player unit (existing roja_princess); SPLIT PACK z41 + z42 (merged by the importer); 3 forms"
+  },
+  "남부 디에치 협회 4과 로쟈": {
+    "persona_key": "dh4_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_dh4_rodion",
+    "note": "enemy-only normal (SINKING)"
+  },
+  "오트쿠튀르 수선실 로쟈": {
+    "persona_key": "couture_repair_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_couture_repair_rodion",
+    "note": "enemy-only normal (POISE)"
+  },
+  "로보토미 E.G.O 눈물로 벼려낸 검 로쟈": {
+    "persona_key": "lobotomy_tears_sword_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_lobotomy_tears_sword_rodion",
+    "note": "enemy-only elite (RUPTURE); despair variant = alternate idle only (Idle_Animation_Despair / Idle_Sprite_Despair)"
+  },
+  "북부 제뱌찌 협회 3과 로쟈": {
+    "persona_key": "zebazzi3_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_zebazzi3_rodion",
+    "note": "enemy-only normal (BURN)"
+  },
+  "약지 야수파 도슨트 로쟈": {
+    "persona_key": "yakji_docent_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_yakji_docent_rodion",
+    "note": "enemy-only elite (BLEED); SPLIT PACK z47 + z48 (merged); Masked_ set; Critique gifs; Mask_on"
+  },
+  "흑운회 와카슈 로쟈": {
+    "persona_key": "wakashu_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_wakashu_rodion",
+    "note": "enemy-only normal (BLEED, HEUKSU flavour)"
+  },
+  "장미스패너 공방 대표 로쟈": {
+    "persona_key": "rose_spanner_head_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_rose_spanner_head_rodion",
+    "note": "enemy-only elite (CHARGE); no Evade sprite"
+  },
+  "흑수 - 사 로쟈": {
+    "persona_key": "heuksu_sa_rodion",
+    "sinner": "rodion",
+    "unit_id": "monster_heuksu_sa_rodion",
+    "note": "enemy-only normal (BLEED, HEUKSU flavour)"
   }
 }

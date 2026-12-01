@@ -18,7 +18,8 @@ const SKINS_FILE := "skins.json"
 const LOOP_ANIMS := ["idle", "move"]
 const ANIM_NAMES := ["idle", "move", "hurt", "guard", "evade", "dead", "special_guard",
 		"skill_1", "skill_1_enhanced", "skill_2", "skill_2_enhanced", "skill_3", "skill_3b",
-		"skill1_pose", "skill2_pose", "skill3_pose", "counter", "counter_pose", "idle2_pose"]
+		"skill1_pose", "skill2_pose", "skill3_pose", "counter", "counter_pose", "idle2_pose",
+		"critique", "critique_idle", "mask_on"]
 ## Missing state -> the state used instead (chains are followed until a real state is found).
 ## skill_3b (the second part of skill 3, chained after skill_3 by the battle view) and idle2_pose
 ## have no fallback: check has_real_state / SpriteFrames.has_animation before using them.
@@ -39,7 +40,12 @@ const FALLBACK := {
 	"skill3_pose": "idle",
 	"counter": "skill_1",
 	"counter_pose": "counter",
+	"critique": "skill_1",
+	"critique_idle": "idle",
+	"mask_on": "idle",
 }
+## Pass as `variant` to read the plain (unprefixed) set explicitly, even when a default variant exists.
+const PLAIN_VARIANT := "plain"
 const FRAME_RATE_SCALE := 1000.0  # durations_ms are used as frame multipliers at 1000 fps
 
 static var _skins: Dictionary = {}
@@ -68,25 +74,25 @@ static func get_resolved_variant(unit_id: String, star: int = 1, variant: String
 
 
 ## Returns the SpriteFrames for the unit's form for `star` (and variant), or null when no assets exist.
+## A state the variant does not have (e.g. a variant with only an idle) comes from the plain set.
 static func get_frames(unit_id: String, star: int = 1, variant: String = "") -> SpriteFrames:
 	var dir_name := _form_dir_for(unit_id, star, variant)
 	if dir_name.is_empty():
 		return null
-	var cache_key := unit_id + "|" + dir_name
+	var cache_key := unit_id + "|" + dir_name + "|" + variant
 	if _frames_cache.has(cache_key):
 		return _frames_cache[cache_key]
 	var meta := _read_dir_meta(dir_name)
-	var states: Dictionary = meta.get("states", {})
-	if states.is_empty():
+	if (meta.get("states", {}) as Dictionary).is_empty():
 		return null
 	var base := _root_dir()
 	var sf := SpriteFrames.new()
 	sf.remove_animation("default")
 	for anim in ANIM_NAMES:
-		var src := resolve_state(states, anim)
+		var src := _anim_source(unit_id, anim, star, variant)
 		if src.is_empty():
 			continue
-		var st: Dictionary = states[src]
+		var st: Dictionary = (src["states"] as Dictionary)[src["state"]]
 		var frames: Array = st.get("frames", [])
 		var durs: Array = st.get("durations_ms", [])
 		sf.add_animation(anim)
@@ -94,7 +100,7 @@ static func get_frames(unit_id: String, star: int = 1, variant: String = "") -> 
 		sf.set_animation_loop(anim, anim in LOOP_ANIMS)
 		var added := 0
 		for i in frames.size():
-			var tex := _load_texture(base + "/" + dir_name + "/" + String(frames[i]))
+			var tex := _load_texture(base + "/" + String(src["dir"]) + "/" + String(frames[i]))
 			if tex == null:
 				continue
 			var ms := float(durs[i]) if i < durs.size() else 100.0
@@ -108,6 +114,25 @@ static func get_frames(unit_id: String, star: int = 1, variant: String = "") -> 
 	return sf
 
 
+## Where an animation's frames come from: {"dir", "state", "states"} (dir under assets/sprites/).
+## The variant's own state when it has one; otherwise the plain set's state chain. {} when none.
+static func _anim_source(unit_id: String, anim: String, star: int, variant: String) -> Dictionary:
+	var root := _root_meta(unit_id)
+	if root.is_empty():
+		return {}
+	if _resolve_variant(root, variant, star) != "":
+		var vdir := _form_dir_for(unit_id, star, variant)
+		var vstates: Dictionary = _read_dir_meta(vdir).get("states", {})
+		if vstates.has(anim):
+			return {"dir": vdir, "state": anim, "states": vstates}
+	var pdir := _form_dir_for(unit_id, star, PLAIN_VARIANT)
+	var pstates: Dictionary = _read_dir_meta(pdir).get("states", {})
+	var src := resolve_state(pstates, anim)
+	if src.is_empty():
+		return {}
+	return {"dir": pdir, "state": src, "states": pstates}
+
+
 ## Meta for the form used at `star` (the form's own meta.json). Empty when absent.
 static func get_unit_meta(unit_id: String, star: int = 1, variant: String = "") -> Dictionary:
 	var dir_name := _form_dir_for(unit_id, star, variant)
@@ -119,12 +144,10 @@ static func get_unit_meta(unit_id: String, star: int = 1, variant: String = "") 
 ## Offset (stored px, after the importer's scale) of the state's top-left relative to the
 ## feet anchor. Place the node at the feet and set Sprite2D.centered = false, offset = this.
 static func get_offset(unit_id: String, anim: String, star: int = 1, variant: String = "") -> Vector2:
-	var meta := get_unit_meta(unit_id, star, variant)
-	var states: Dictionary = meta.get("states", {})
-	var src := resolve_state(states, anim)
+	var src := _anim_source(unit_id, anim, star, variant)
 	if src.is_empty():
 		return Vector2.ZERO
-	var off: Array = states[src].get("offset", [0, 0])
+	var off: Array = (src["states"] as Dictionary)[src["state"]].get("offset", [0, 0])
 	return Vector2(float(off[0]), float(off[1]))
 
 
@@ -141,11 +164,10 @@ static func get_scale_for_height(unit_id: String, target_px: float, star: int = 
 ## Per-state figure scale (importer): multiply the idle scale by this so the character in the
 ## state is as tall as the idle character. 1.0 when the state has no figure measurement.
 static func get_figure_scale(unit_id: String, anim: String, star: int = 1, variant: String = "") -> float:
-	var states: Dictionary = get_unit_meta(unit_id, star, variant).get("states", {})
-	var src := resolve_state(states, anim)
+	var src := _anim_source(unit_id, anim, star, variant)
 	if src.is_empty():
 		return 1.0
-	return float(states[src].get("figure_scale", 1.0))
+	return float((src["states"] as Dictionary)[src["state"]].get("figure_scale", 1.0))
 
 
 ## Node scale for an animation: idle base scale x the state's figure scale.
@@ -185,8 +207,7 @@ static func skill_hit_times(unit_id: String, skill_idx: int, star: int = 1, vari
 ## True when the form really has this state (not a fallback). Use it to choose e.g. a
 ## procedural lunge when a skill gif is absent.
 static func has_real_state(unit_id: String, anim: String, star: int = 1, variant: String = "") -> bool:
-	var states: Dictionary = get_unit_meta(unit_id, star, variant).get("states", {})
-	return states.has(anim)
+	return String(_anim_source(unit_id, anim, star, variant).get("state", "")) == anim
 
 
 ## Animation/state names this form does not provide (e.g. "evade", "skill_2").
@@ -252,6 +273,8 @@ static func _form_dir_for(unit_id: String, star: int, variant: String = "") -> S
 ## else default_variant, else "" (plain set).
 static func _resolve_variant(root_meta: Dictionary, variant: String, star: int) -> String:
 	var vars: Dictionary = root_meta.get("variants", {})
+	if variant == PLAIN_VARIANT:
+		return ""
 	if variant != "":
 		return variant if vars.has(variant) else ""
 	var by_star: Dictionary = root_meta.get("variant_by_star", {})
