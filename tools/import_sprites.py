@@ -147,7 +147,20 @@ def _match_prefixed(low: str):
             hit2 = _match_state(rest[m2.end():])
             if hit2 and hit2[0] in MODIFIER_STATES[word]:
                 return MODIFIER_STATES[word][hit2[0]], hit2[1], m2.group(1)
+        return None
+    # Multi-word variant prefix: 'Hardblood_Armor_Skill_1.gif' -> variant 'hardblood_armor'.
+    toks = low.split("_")
+    for n in (2, 3):
+        if len(toks) <= n or any(t in IGNORED_PREFIXES or not t for t in toks[:n]):
+            break
+        hit = _match_state("_".join(toks[n:]))
+        if hit:
+            return hit[0], hit[1], "_".join(toks[:n])
     return None
+
+
+# Words that name a skin inside a long title ('Lobotomy_E.G.O_..._Ryoshu_Alert_Evade_Sprite.png').
+NOISE_VARIANT_WORDS = {"alert", "devouring"}
 
 
 def _match_any(low: str):
@@ -177,7 +190,10 @@ def _match_with_noise(low: str):
             cand = "_".join(toks[k:]) + "." + ext
             hit = _match_state(cand) if pass_plain else _match_prefixed(cand)
             if hit:
-                return (hit[0], hit[1], "") if pass_plain else hit
+                if not pass_plain:
+                    return hit
+                word = toks[k - 1] if k >= 1 else ""
+                return (hit[0], hit[1], word if word in NOISE_VARIANT_WORDS else "")
     # trailing tag: '<core>_<tag>.ext' where core matches
     for k in range(0, len(toks) - 1):
         cand_stem = "_".join(toks[k:-1])
