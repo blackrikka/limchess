@@ -7,6 +7,13 @@ signal hp_changed(new_value: int)
 signal unit_died(unit)
 signal clash_started(a, b)
 signal clash_won(winner, loser)
+## 교전(CV-2, CLASH_V3 §1): 쌍 성립 / 해제(reason: &"dead" | &"range" | &"taunt" | &"heavy_loss" | &"end" ...).
+signal engage_started(a, b)
+signal engage_ended(a, b, reason: StringName)
+## 교환 1회 종료(result: {"kind": &"ar" | &"clash", "pair", "attacker", "defender", "winner", "t"}).
+signal exchange_resolved(result: Dictionary)
+## 경합 합 결과(result: {"winner": "a" | "b" | "draw", "a", "b", "coins_a", "coins_b"}).
+signal clash_resolved(result: Dictionary)
 signal skill_cast_requested(caster, target)
 signal status_triggered(unit, keyword: int, amount: int)
 signal battle_finished(player_won: bool)

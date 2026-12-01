@@ -2,7 +2,8 @@ class_name SkillState
 extends State
 ## 스킬 시전. 마나가 가득 차면 발동(마나 0으로 소모).
 ## 첫 프레임에 행동 seq 증가·출혈 발동 후 skill_cast_requested를 보내 합(Clash) 여부를 확인한다.
-## - 합이 시작되면 이 상태는 빠져나가고, 승자는 pending_skill(미리 굴린 코인 + 확정된 위력)으로 다시 진입한다.
+## - 합이 시작되면 이 상태는 빠져나가고, 승자는 pending_skill(미리 굴린 코인 + 확정된 위력 + 남은 코인 수 coins)으로 다시 진입한다.
+##   중합에서 진 쪽 코인은 빠지므로 남은 coins 개만 적중한다(CLASH_V3 §3.1, FORMAT §4.3).
 ## - 합이 없으면 요청 직후 충전을 실제로 소모하고 코인을 친다(충전은 합 승자에서만 소모).
 
 const DURATION := 0.9
@@ -17,6 +18,7 @@ var _requested := false
 var _next := 0
 var _hits: Array = []
 var _dur := DURATION
+var _coins_left := -1   # 합 승자가 남긴 코인 수(-1 = 스킬의 coin_count 그대로)
 
 
 func _init(u: Unit, sm: StateMachine) -> void:
@@ -27,17 +29,19 @@ func enter() -> void:
 	_elapsed = 0.0
 	_next = 0
 	_hits = []
+	_coins_left = -1
 	var pend: Dictionary = unit.pending_skill
 	unit.pending_skill = {}
 	unit.mana = 0.0
 	if not pend.is_empty():
-		# 합 승자: 위력·충전 소모는 ClashManager가 이미 확정했다.
+		# 합 승자: 위력·충전 소모·남은 코인은 ClashManager가 이미 확정했다.
 		_pre = true
 		_requested = true
 		_skill = pend.get("skill", null)
 		_target = pend.get("target", null)
 		_heads = pend.get("heads", [])
 		_power = float(pend.get("power", 1.0))
+		_coins_left = int(pend.get("coins", -1))
 	else:
 		_pre = false
 		_requested = false
@@ -49,6 +53,8 @@ func enter() -> void:
 	if _skill != null:
 		_dur = unit.skill_duration(_skill)
 		_hits = _compute_hits()
+		if _coins_left >= 0 and _coins_left < _hits.size():
+			_hits = _hits.slice(0, _coins_left)
 		unit.start_action(unit.skill_anim_name(_skill), _dur)
 		if _skill != unit.basic_skill() and unit.has_skin_sprite() and unit.board != null:
 			unit.board.shake(0.25, 6.0)

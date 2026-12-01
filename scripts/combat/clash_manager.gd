@@ -1,28 +1,96 @@
 class_name ClashManager
 extends Node
-## 합(Clash). 마나 75% 이상인 대상이, 자신을 마주 본 시전자의 스킬 요청을 맞받아칠 때 성립.
-## 0.6초(실시간) 동안 두 유닛이 접근하고 코인 위력을 합산해 승패를 가른다.
-## 승자는 스킬을 발동하고 SP +15, 패자는 넉백 + 마나 35%. 합 중에는 전장 틱이 멈춘다.
+## 중합(HEAVY CLASH). docs/CLASH_V3.md §2.6 · §3.1 · §4 (FORMAT_REDESIGN §4 계승).
+## 마나 75% 이상인 대상(응수자 b)이, 자신을 겨눈 시전자(a)의 스킬 요청을 맞받아칠 때 성립한다.
+##
+## - 결투 결과(승패·남은 코인)는 시작 순간 ClashResolver로 확정한다(결정적, 전용 rng). 타임라인은 연출 길이일 뿐이다.
+## - 전역 정지·슬로모션은 없다. 합은 쌍 국소 상태(clash)만 잠그고, 나머지 전장은 BattleBoard가 계속 진행한다.
+##   보드는 매 스텝 process(dt)를 호출한다(dt = 전투 시간, speed_scale 적용 후).
+## - 승자: 남은 코인으로 스킬 발동(pending_skill.coins), SP +15, 충전 소모. 패자: 스킬 취소, 마나 35%, 넉백, SP +2. 패자는 피해 없음.
+## - 제약(FORMAT §4.2): 동시 중합 최대 2, 유닛별 4 s · 쌍별 8 s 쿨다운(전투 시간), 광역(보스) 제외, 남은 전투 시간 2 s 이상.
+## - 중단: 한쪽 사망, 경직 등으로 clash 상태를 잃으면 결과 없이 끝낸다(생존자 idle, SP 변화 없음).
 
-const DURATION := 0.6
 const START_MANA_RATIO := 0.75
 const LOSS_MANA_RATIO := 0.35
-const WIN_SP := 15
-const SLOWMO_SCALE := 0.4
+const MAX_ACTIVE := 2
+const UNIT_CD := 4.0
+const PAIR_CD := 8.0
+const MIN_REMAIN := 2.0
+## 연출 타임라인(전투 시간 초, FORMAT §4.4): 접근 0~0.18, 접촉 ~0.30, 교환마다 0.16, 여운 0.20, 상한 1.46.
+const APPROACH_END := 0.18
+const CONTACT_END := 0.30
+const EXCHANGE_DUR := 0.16
+const TAIL := 0.20
+const MAX_DUR := 1.46
+const HITSTOP := 0.06
+## 호환용 상수. battle_board.toggle_pause가 아직 참조하므로 남겨 둔다(값 1.0 = 전역 시간 배율 없음). CV-2가 제거한다.
+const SLOWMO_SCALE := 1.0
+
+## 합 1건의 상태. 결과는 시작 시 확정(result), 연출은 t로 진행한다.
+class Clash extends RefCounted:
+	var a: Unit = null  # 시전자
+	var b: Unit = null  # 응수자
+	var skill_a: SkillData = null
+	var skill_b: SkillData = null
+	var sp_a := 0
+	var sp_b := 0
+	var result: Dictionary = {}
+	var dur := 0.5
+	var t := 0.0
+	var shown := 0          # 연출을 끝낸 교환 수
+	var contact := false    # 접촉 연출을 했는지
+	# 테스트 강제 점수(seam, 기본 -1 = 미사용). 둘 중 하나라도 0 이상이면 결투 대신 점수 비교로 승패를 정한다.
+	var sum_a := -1.0
+	var sum_b := -1.0
+
+	func forced() -> bool:
+		return sum_a >= 0.0 or sum_b >= 0.0
+
+
+## 합 연출 이벤트(CV-5 ClashFx 구독). kind: &"contact" | &"round" | &"result" | &"abort".
+signal fx_event(kind: StringName, data: Dictionary)
 
 var board = null  # BattleBoard (untyped: 순환 참조 회피)
-var active := false
-var unit_a: Unit = null
-var unit_b: Unit = null
-var _skill_a: SkillData = null
-var _skill_b: SkillData = null
-var _heads_a: Array = []
-var _heads_b: Array = []
-var _sum_a := 0.0
-var _sum_b := 0.0
-var _t := 0.0
-var _start_a := Vector2.ZERO
-var _start_b := Vector2.ZERO
+var rng := RandomNumberGenerator.new()
+var _clashes: Array = []        # 진행 중인 Clash (최대 MAX_ACTIVE)
+var _unit_cd: Dictionary = {}   # instance_id -> 쿨다운 해제 시각(전투 시간)
+var _pair_cd: Dictionary = {}   # "min:max" -> 쿨다운 해제 시각(전투 시간)
+var _local_t := 0.0             # 보드가 없을 때의 시계
+
+## 하나 이상 진행 중이면 true(기존 호출부 호환).
+var active: bool:
+	get:
+		return not _clashes.is_empty()
+
+## 가장 최근 합의 유닛(기존 호출부 호환). 없으면 null.
+var unit_a: Unit:
+	get:
+		var c := _last()
+		return c.a if c != null else null
+
+var unit_b: Unit:
+	get:
+		var c := _last()
+		return c.b if c != null else null
+
+## 테스트 seam: 가장 최근 합의 강제 점수. 기존 smoke/pipeline 테스트가 사용한다.
+var _sum_a: float:
+	get:
+		var c := _last()
+		return c.sum_a if c != null else -1.0
+	set(v):
+		var c := _last()
+		if c != null:
+			c.sum_a = v
+
+var _sum_b: float:
+	get:
+		var c := _last()
+		return c.sum_b if c != null else -1.0
+	set(v):
+		var c := _last()
+		if c != null:
+			c.sum_b = v
 
 
 func _ready() -> void:
@@ -36,123 +104,259 @@ func _exit_tree() -> void:
 
 
 func _on_skill_cast_requested(caster: Variant, target: Variant) -> void:
-	if active or board == null or not board.running:
+	if board == null or not board.running:
 		return
 	if not (caster is Unit) or not (target is Unit):
 		return
 	var a: Unit = caster
 	var b: Unit = target
-	if not a.alive or not b.alive or a.team == b.team:
-		return
-	if a.state != &"skill":
-		return
-	if b.target != a:
-		return
-	if b.mana < b.max_mana * START_MANA_RATIO:
-		return
-	if not b.can_clash():
+	if not can_start(a, b):
 		return
 	_start(a, b)
 
 
-func _start(a: Unit, b: Unit) -> void:
-	unit_a = a
-	unit_b = b
-	_skill_a = a.pick_skill()
-	_skill_b = b.pick_skill()
-	_heads_a = a.roll_heads(_skill_a)
-	_heads_b = b.roll_heads(_skill_b)
-	# 합계 = 코인 합 × 스킬 위력 배율(충전은 소모하지 않고 미리보기). 승자만 resolve에서 소모한다.
-	_sum_a = _total(_skill_a, _heads_a) * a.compute_power(_skill_a, null, false, false)
-	_sum_b = _total(_skill_b, _heads_b) * b.compute_power(_skill_b, null, false, false)
-	_t = 0.0
-	active = true
-	# 상태 전환(이동 중이면 시각 위치가 논리 칸으로 되돌아감) 후에 시작 위치를 잡는다.
-	a.machine.change(&"clash")
-	b.machine.change(&"clash")
-	_start_a = a.position
-	_start_b = b.position
-	Engine.time_scale = SLOWMO_SCALE
+## 합 성립 조건(FORMAT §4.2 · CLASH §2.6). 시전 요청 시점에 검사한다.
+func can_start(a: Unit, b: Unit) -> bool:
+	if not is_instance_valid(a) or not is_instance_valid(b):
+		return false
+	if not a.alive or not b.alive or a.team == b.team:
+		return false
+	if a.state != &"skill" or not b.can_clash():
+		return false
+	if b.target != a and BoardGrid.chebyshev(a.cell, b.cell) > b.attack_range:
+		return false
+	if b.mana < b.max_mana * START_MANA_RATIO:
+		return false
+	if _clashes.size() >= MAX_ACTIVE or _in_clash(a) or _in_clash(b):
+		return false
+	if KeywordRules.is_boss(a) or KeywordRules.is_boss(b):
+		return false
+	var now := _now()
+	if float(_unit_cd.get(a.get_instance_id(), -1.0)) > now or float(_unit_cd.get(b.get_instance_id(), -1.0)) > now:
+		return false
+	if float(_pair_cd.get(_pair_key(a, b), -1.0)) > now:
+		return false
+	if board != null and BattleBoard.TIMEOUT - float(board.elapsed) < MIN_REMAIN:
+		return false
+	return true
+
+
+## 합을 시작한다. 결과를 확정하고 타임라인을 연다. 테스트/하네스도 직접 호출한다.
+func _start(a: Unit, b: Unit) -> Clash:
+	var c := Clash.new()
+	c.a = a
+	c.b = b
+	c.skill_a = a.pick_skill()
+	c.skill_b = b.pick_skill()
+	c.sp_a = a.sp
+	c.sp_b = b.sp
+	rng.seed = randi()
+	var mult_a := a.compute_power(c.skill_a, b, false, false)
+	var mult_b := b.compute_power(c.skill_b, a, false, false)
+	c.result = ClashResolver.resolve(_duel_input(c.skill_a, a, mult_a),
+			_duel_input(c.skill_b, b, mult_b), rng, 6, "a")
+	var n := (c.result.get("rounds", []) as Array).size()
+	c.dur = minf(MAX_DUR, CONTACT_END + float(n) * EXCHANGE_DUR + TAIL)
+	_clashes.append(c)
+	_enter(a)
+	_enter(b)
 	EventBus.clash_started.emit(a, b)
+	return c
 
 
-## 보드가 매 프레임 호출. delta는 Engine.time_scale이 적용된 값이므로 실시간으로 환산한다.
+## 보드가 매 스텝 호출한다(dt = 전투 시간). 합 연출을 진행하고 끝난 합을 해소한다.
+func process(dt: float) -> void:
+	_local_t += dt
+	for c in _clashes.duplicate():
+		if not _clashes.has(c):
+			continue
+		if _broken(c):
+			_abort(c)
+			continue
+		c.t += dt
+		_show(c)
+		if c.t >= c.dur:
+			_resolve(c)
+
+
+## 예전 이름(보드 호출부 호환). process와 같다.
 func process_clash(delta: float) -> void:
-	if not active:
+	process(delta)
+
+
+## 합을 강제로 끝낸다(전투 종료 등). 결과 없이 둘 다 idle로 돌린다.
+func cancel() -> void:
+	var list := _clashes.duplicate()
+	_clashes.clear()
+	for c in list:
+		for u in [c.a, c.b]:
+			if is_instance_valid(u) and u.alive and u.state == &"clash":
+				u.machine.change(&"idle")
+
+
+# ---------------------------------------------------------------- 내부
+
+func _resolve(clash: Clash = null) -> void:
+	var c: Clash = clash if clash != null else _last()
+	if c == null or not _clashes.has(c):
 		return
-	_t += delta / maxf(Engine.time_scale, 0.05)
-	var p := clampf(_t / DURATION, 0.0, 1.0)
-	var mid := (_start_a + _start_b) * 0.5
-	var fa := mid + (_start_a - mid) * 0.3
-	var fb := mid + (_start_b - mid) * 0.3
-	if is_instance_valid(unit_a):
-		unit_a.position = _start_a.lerp(fa, p)
-		unit_a.clash_progress = p
-	if is_instance_valid(unit_b):
-		unit_b.position = _start_b.lerp(fb, p)
-		unit_b.clash_progress = p
-	if _t >= DURATION:
-		_resolve()
-
-
-func _resolve() -> void:
-	var a := unit_a
-	var b := unit_b
-	var a_wins := _sum_a >= _sum_b
+	if _broken(c):
+		_abort(c)
+		return
+	_clashes.erase(c)
+	var a: Unit = c.a
+	var b: Unit = c.b
+	var a_wins := _a_wins(c)
 	var winner: Unit = a if a_wins else b
 	var loser: Unit = b if a_wins else a
-	var w_skill: SkillData = _skill_a if a_wins else _skill_b
-	var w_heads: Array = _heads_a if a_wins else _heads_b
-	var l_skill: SkillData = _skill_b if a_wins else _skill_a
-	var l_heads: Array = _heads_b if a_wins else _heads_a
-	active = false
-	Engine.time_scale = 1.0
-	unit_a = null
-	unit_b = null
-	for u in [a, b]:
-		if is_instance_valid(u):
-			u.snap_to_cell()
+	var w_skill: SkillData = c.skill_a if a_wins else c.skill_b
+	var l_skill: SkillData = c.skill_b if a_wins else c.skill_a
+	var w_sp: int = c.sp_a if a_wins else c.sp_b
+	var l_sp: int = c.sp_b if a_wins else c.sp_a
+	var coins_left := _coins_left(c, a_wins)
+	_set_cooldown(c)
+
+	winner.add_sp(EngageRules.HEAVY_WIN_SP)
+	loser.add_sp(EngageRules.HEAVY_LOSE_SP)
 	EventBus.clash_won.emit(winner, loser)
-	winner.add_sp(WIN_SP)
 	if winner.team == 0 and board != null:
 		board.apply_clash_win_bonus()
-	loser.knockback_from(winner)
 	var half := false
 	if board != null and loser.team == 0:
 		half = bool(board.modifiers.get("clash_loss_half_power", false))
-	# 승자: 충전을 실제 소모하고 그 위력을 확정해 스킬 발동(미리 굴린 코인 사용)
+
+	# 패자: 피해 없음. 넉백(연출 후 해제), 마나 35%.
+	loser.knockback_from(winner)
+
+	# 승자: 남은 코인으로 스킬 발동. 충전은 이 시점에 실제 소모한다.
 	var w_power := winner.compute_power(w_skill, null, false, true)
 	winner.target = loser
-	winner.pending_skill = {"skill": w_skill, "target": loser, "heads": w_heads, "power": w_power}
+	winner.pending_skill = {"skill": w_skill, "target": loser, "heads": _roll(_p_heads(w_sp), coins_left),
+			"power": w_power, "coins": coins_left}
 	winner.machine.change(&"skill")
-	# 패자: 스킬 캔슬 또는 (아군 옵션) 50% 위력 발동(충전은 소모하지 않음). 마나 35% 환급.
+
+	# 패자: 스킬 취소, 또는 (아군 옵션 clash_loss_half_power) 원래 코인 수로 50% 위력 발동.
 	loser.target = winner
 	if half:
 		var l_power := 0.5 * loser.compute_power(l_skill, null, false, false)
-		loser.pending_skill = {"skill": l_skill, "target": winner, "heads": l_heads, "power": l_power}
+		var l_coins := maxi(1, l_skill.coin_count)
+		loser.pending_skill = {"skill": l_skill, "target": winner, "heads": _roll(_p_heads(l_sp), l_coins),
+				"power": l_power, "coins": -1}
 		loser.machine.change(&"skill")
 	else:
 		loser.machine.change(&"idle")
 	loser.mana = loser.max_mana * LOSS_MANA_RATIO
 
+	var rounds: Array = c.result.get("rounds", [])
+	var result := {"winner": winner, "loser": loser, "a_won": a_wins, "exchanges": rounds.size(),
+			"coins_left": coins_left, "forced": c.forced()}
+	fx_event.emit(&"result", result)
+	if EventBus.has_signal("clash_resolved"):
+		EventBus.emit_signal("clash_resolved", result)
 
-## 전투 종료 등으로 합을 강제 중단.
-func cancel() -> void:
-	if not active:
-		return
-	active = false
-	Engine.time_scale = 1.0
-	for u in [unit_a, unit_b]:
-		if is_instance_valid(u) and u.alive:
-			u.snap_to_cell()
+
+## 합이 깨졌다(사망·경직 등). 결과 없이 끝내고 생존자를 idle로 돌린다.
+func _abort(c: Clash) -> void:
+	_clashes.erase(c)
+	_set_cooldown(c)
+	for u in [c.a, c.b]:
+		if is_instance_valid(u) and u.alive and u.state == &"clash":
 			u.machine.change(&"idle")
-	unit_a = null
-	unit_b = null
+	fx_event.emit(&"abort", {"a": c.a, "b": c.b})
 
 
-func _total(skill: SkillData, heads: Array) -> float:
-	var s := 0.0
-	for i in maxi(1, skill.coin_count):
-		var h := i < heads.size() and bool(heads[i])
-		s += float(skill.base_power) + (float(skill.coin_power) if h else 0.0)
-	return s
+func _broken(c: Clash) -> bool:
+	if not is_instance_valid(c.a) or not is_instance_valid(c.b):
+		return true
+	if not c.a.alive or not c.b.alive:
+		return true
+	return c.a.state != &"clash" or c.b.state != &"clash"
+
+
+## 연출 이벤트: 접촉(히트스톱·포즈), 교환 k마다 라운드 이벤트.
+func _show(c: Clash) -> void:
+	if not c.contact and c.t >= APPROACH_END:
+		c.contact = true
+		for u in [c.a, c.b]:
+			_hold(u, HITSTOP)
+			_anim(u, &"heavy", &"hold", CONTACT_END - APPROACH_END)
+		fx_event.emit(&"contact", {"a": c.a, "b": c.b})
+	var rounds: Array = c.result.get("rounds", [])
+	while c.shown < rounds.size() and c.t >= CONTACT_END + float(c.shown) * EXCHANGE_DUR:
+		fx_event.emit(&"round", {"a": c.a, "b": c.b, "index": c.shown, "round": rounds[c.shown]})
+		c.shown += 1
+
+
+func _enter(u: Unit) -> void:
+	u.machine.change(&"clash")
+	u.end_passing()
+
+
+func _duel_input(skill: SkillData, u: Unit, mult: float) -> Dictionary:
+	return {"base": skill.base_power, "coin_power": skill.coin_power,
+			"coins": maxi(1, skill.coin_count), "sp": u.sp, "mult": mult}
+
+
+func _a_wins(c: Clash) -> bool:
+	if c.forced():
+		return c.sum_a >= c.sum_b
+	return String(c.result.get("winner", "a")) != "b"
+
+
+func _coins_left(c: Clash, a_wins: bool) -> int:
+	if c.forced():
+		return maxi(1, (c.skill_a if a_wins else c.skill_b).coin_count)
+	return maxi(1, int(c.result.get("a_coins_left" if a_wins else "b_coins_left", 1)))
+
+
+func _p_heads(sp: int) -> float:
+	return clampi(50 + sp, 5, 95) / 100.0
+
+
+func _roll(p: float, n: int) -> Array:
+	var out: Array = []
+	for i in maxi(1, n):
+		out.append(rng.randf() < p)
+	return out
+
+
+func _last() -> Clash:
+	return _clashes.back() if not _clashes.is_empty() else null
+
+
+func _in_clash(u: Unit) -> bool:
+	for c in _clashes:
+		if c.a == u or c.b == u:
+			return true
+	return false
+
+
+func _now() -> float:
+	if board != null:
+		return float(board.elapsed)
+	return _local_t
+
+
+func _pair_key(a: Unit, b: Unit) -> String:
+	var ia := a.get_instance_id()
+	var ib := b.get_instance_id()
+	return "%d:%d" % [mini(ia, ib), maxi(ia, ib)]
+
+
+func _set_cooldown(c: Clash) -> void:
+	if not is_instance_valid(c.a) or not is_instance_valid(c.b):
+		return
+	var now := _now()
+	_unit_cd[c.a.get_instance_id()] = now + UNIT_CD
+	_unit_cd[c.b.get_instance_id()] = now + UNIT_CD
+	_pair_cd[_pair_key(c.a, c.b)] = now + PAIR_CD
+
+
+func _hold(u: Unit, dur: float) -> void:
+	if is_instance_valid(u) and u.view != null and u.view.has_method("hold"):
+		u.view.hold(dur)
+
+
+func _anim(u: Unit, kind: StringName, phase: StringName, dur: float) -> void:
+	if is_instance_valid(u) and u.has_method("play_exchange_anim"):
+		u.play_exchange_anim(kind, phase, dur)
