@@ -40,9 +40,9 @@ const GAUGE_HINT := 0.7              # 진동 게이지 힌트 표시 임계
 const CHIP_W := 30.0
 const CHIP_H := 11.0
 const CHIP_MAX := 4
-## 팝업 기준점(유닛 원점 기준 y): 플레이트 윗변 바로 위(플레이트 밖). 스킨 유닛은 이름표 위.
+## 팝업 기준점(유닛 원점 기준 y): 플레이트 윗변 바로 위(플레이트 밖). 스킨 유닛은 이름표 위(아이들 머리 위 POPUP_SKIN_GAP).
 const POPUP_PLATE_Y := -50.0
-const POPUP_SKIN_Y := -108.0
+const POPUP_SKIN_GAP := 32.0
 ## 직접 피해 숫자: 흰색, 치명은 노란색 큰 글씨. 키워드 피해는 키워드 색을 살짝 밝혀 어두운 적 배경에서도 읽히게 한다.
 const DMG_COL := Color("#fff6e0")
 const DMG_CRIT_COL := Color("#ffe27a")
@@ -823,7 +823,7 @@ func _popup_num(prefix: String, value: int, color: Color, big: bool = false) -> 
 
 ## 팝업 기준점(유닛 원점 기준). 플레이트 위쪽이며 플레이트 아래로는 내려가지 않는다.
 func popup_anchor() -> Vector2:
-	return Vector2(0.0, POPUP_SKIN_Y if sprite != null else POPUP_PLATE_Y)
+	return Vector2(0.0, _skin_head_y() - POPUP_SKIN_GAP if view != null else POPUP_PLATE_Y)
 
 
 # ---------- 비주얼 ----------
@@ -912,8 +912,8 @@ func _draw_skin_hud(cv: CanvasItem) -> void:
 	if data == null:
 		return
 	var fnt: Font = ThemeDB.fallback_font
-	var top := SKIN_FEET_Y - SKIN_HEIGHT_PX   # 아이들 머리 위치(유닛 원점 기준). 스프라이트 idle 상단과 같다.
-	var bar_y := SKIN_FEET_Y + 4.0            # 발 아래 HP 바
+	var top := _skin_head_y()                 # 아이들 머리 위치(유닛 원점 기준). 아이들 스프라이트 윗변과 같다(재생 프레임과 무관).
+	var bar_y := SKIN_FEET_Y + 4.0            # 발 아래 HP 바(발 기준선 바로 아래)
 	cv.draw_string_outline(fnt, Vector2(-40, top - 4), data.display_name, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 9, 3, Color(0, 0, 0, 0.85))
 	cv.draw_string(fnt, Vector2(-40, top - 4), data.display_name, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 9, LimbusTheme.BONE)
 	# 성급 별 (이름 왼쪽)
@@ -933,9 +933,16 @@ func _draw_skin_hud(cv: CanvasItem) -> void:
 	_draw_chips(cv, fnt, Vector2(-60, bar_y + 11.0))
 	_draw_gauge_hint(cv, Vector2(-40, bar_y + 24.0))
 	if state == &"clash":
-		cv.draw_arc(Vector2(0, SKIN_FEET_Y - SKIN_HEIGHT_PX * 0.5), 46.0, 0.0, TAU, 32, LimbusTheme.GOLD, 2.0)
+		cv.draw_arc(Vector2(0, (top + SKIN_FEET_Y) * 0.5), 46.0, 0.0, TAU, 32, LimbusTheme.GOLD, 2.0)
 	elif state == &"stagger":
 		cv.draw_string(fnt, Vector2(-40, top - 18.0), "STAGGER", HORIZONTAL_ALIGNMENT_CENTER, 80.0, 9, LimbusTheme.GOLD)
+
+
+## 스킨 유닛의 머리 높이(유닛 원점 기준 y). 아이들 캐릭터 윗변을 쓴다. 스킨이 없으면 기존 상수.
+func _skin_head_y() -> float:
+	if view != null:
+		return SKIN_FEET_Y + view.idle_top_px()
+	return SKIN_FEET_Y - SKIN_HEIGHT_PX
 
 
 ## HP 바 위 보호막(흰색 덧칠). 보호막 양만큼 HP 끝 이후부터 그린다(바 밖으로 넘지 않음).

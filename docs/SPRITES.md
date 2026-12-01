@@ -10,7 +10,7 @@
 
 ## 새 배치 임포트 방법
 
-저장소 루트에서 실행합니다 (`-I`로 사용자 site/환경을 무시하고, Pillow만 필요합니다).
+저장소 루트에서 실행합니다 (`-I`로 사용자 site/환경을 무시합니다. Pillow와 numpy가 필요합니다).
 
 ```bash
 # zip 파일들이 든 폴더를 통째로 지정 (zip과 이미 풀린 persona 폴더 모두 가능, 여러 번 --src 가능)
@@ -117,10 +117,10 @@ assets/sprites/
 `meta.json` 주요 필드:
 
 - `persona_key`, `form`, `dir`, `forms` (`{"1": dir, "2": dir, ...}`), `sinner`, `display_name`(폴더 이름), `folder_name`, `unit_id`, `note`
-- `scale` (persona 공통 축소 배율), `max_side`, `scale_ref_height` (idle 프레임의 트림된 높이, 저장 px)
+- `scale` (persona 공통 축소 배율), `max_side`, `scale_ref_height` (idle 캐릭터의 높이, 저장 px: 발~머리 윗변)
 - `anchor` (앵커 규칙 설명)
 - `missing_states`, `inherited_states` (무엇이 실제로 없거나 다른 폼에서 왔는지)
-- `states.<name>`: `frames`(상대 경로), `durations_ms`, `size` [w,h], `offset` [x,y], `source_canvas` [W,H], `source_file`, 선택적으로 `inherited_from_form`, `hit_frames`
+- `states.<name>`: `frames`(상대 경로), `durations_ms`, `size` [w,h], `offset` [x,y], `source_canvas` [W,H], `source_file`, `figure` [l,t,r,b] (앵커 기준 캐릭터 영역), `figure_height`, `figure_scale` (상태별 배율 보정), 선택적으로 `inherited_from_form`, `hit_frames`
 
 ## 크기 / 축소
 
@@ -129,15 +129,23 @@ assets/sprites/
 
 ## 앵커(발 기준) 규칙
 
-원본 캔버스 대부분은 캐릭터 주변에 맞게 잘려 있고, 발바닥이 캔버스의 아래쪽 중앙 근처에 옵니다. 그래서 다음 규칙을 씁니다.
+캔버스의 아래쪽 중앙은 캐릭터 발과 일치하지 않습니다(캔버스 여백, 스킬 이펙트, 캐릭터 위치 차이). 그래서 캐릭터 자체를 기준으로 맞춥니다.
 
-1. 각 상태(프레임 묶음)의 기준점 = 원본 캔버스의 **(W/2, H)** (아래쪽 중앙).
-2. 한 애니메이션의 모든 프레임에 대해 알파가 있는 영역의 합집합(union bbox)을 구하고, 그 영역만 잘라 저장합니다. 그래서 같은 애니메이션 안에서는 프레임 크기와 오프셋이 항상 같아 떨림이 없습니다.
-3. `offset` = (bbox.left − W/2, bbox.top − H) × scale. 이것은 잘라낸 이미지의 왼쪽 위 모서리가 기준점에서 얼마나 떨어져 있는지 나타냅니다.
+1. 캐릭터 영역(figure)은 프레임마다 **어두운 저채도의 불투명 픽셀**(알파 ≥ 200, 채도 < 60, 밝기 < 150)로 찾습니다. 그런 픽셀이 30개 미만이면 불투명 픽셀 전체를 씁니다. 행·열은 백분위로 자르므로 흩어진 이펙트 픽셀에 영향을 덜 받습니다.
+2. 상태의 앵커 = 프레임들의 **중앙 열(median x)** 과 **발 행(99.5 백분위 아래쪽)** 의 중앙값. 그래서 캐릭터 발이 유닛 발 위치에 놓입니다.
+3. `offset` = −앵커 (잘라낸 이미지의 왼쪽 위 모서리가 발 기준에서 얼마나 떨어졌는지). `figure` = 캐릭터 영역의 [l, t, r, b] (앵커 기준, 저장 px).
+4. 한 애니메이션의 모든 프레임은 같은 크기와 오프셋을 씁니다(union bbox로 자르기). 떨림은 없습니다.
 
-런타임 사용법: 노드를 발 위치에 두고 `Sprite2D.centered = false`, `offset = SpriteLibrary.get_offset(unit_id, anim, star)`로 설정합니다. 상태가 바뀌어도 발 위치가 같게 유지됩니다.
+**상태별 배율(`figure_scale`)**: 스킬 GIF는 캐릭터를 이펙트 캔버스 안에 작게 그리는 경우가 있습니다(예: 라만차랜드 신부). 상태의 캐릭터 높이가 idle과 같아지도록 `figure_scale = idle 높이 / 상태 높이`를 저장합니다. 범위는 0.5~2.0으로 제한합니다. 확대하면 같은 GIF의 이펙트도 같이 커지므로, 상한을 넘는 경우 캐릭터가 idle보다 작게 남습니다(알려진 한계). `dead`는 누운 자세라 높이로 배율을 정하지 않습니다(1.0).
 
-알려진 한계: Idle_Sprite.png는 Idle_Animation.gif보다 크게 그려진 파일(예: z2 팩에서 약 1.3배)이라 정지 이미지로 쓰지 않습니다. 원본 상태끼리 배율이 조금씩 다를 수 있으므로 필요하면 persona별로 `scale`을 조정하세요. 라만차랜드 신부 폼 III에서는 `skill3_pose`(정지 포즈)가 같은 persona의 idle보다 커 보입니다 (원본 캔버스 크기 차이).
+런타임 사용법 (`SpriteLibrary`, `UnitSprite`):
+- 노드를 발 위치에 두고 `Sprite2D.centered = false`, `offset = SpriteLibrary.get_offset(unit_id, anim, star)`, `scale = SpriteLibrary.get_state_scale(unit_id, anim, target_px, star)`로 설정합니다. `get_state_scale` = `get_scale_for_height` × `get_figure_scale`.
+- 좌우 반전: `flip_h`일 때 오프셋 x는 `-x - w` (w = 상태의 텍스처 폭). flip_h는 텍스처를 제자리에서 좌우 대칭하므로 이 식이어야 발 기준 x=0이 유지됩니다.
+- HUD(이름·바·칩)는 `SpriteLibrary.get_figure_rect(unit_id, target_px, star)`(idle 캐릭터의 발 기준 사각형)로 놓습니다. 재생 중인 프레임과 무관합니다.
+
+측정: `scripts/dev/test_sprite_align.tscn`(xvfb에서 렌더, PNG 저장)과 `scripts/dev/sprite_align_measure.py`(PNG 측정)로 페르소나·폼·진영·상태별 발/중심 오차를 확인합니다.
+
+알려진 한계: Idle_Sprite.png는 Idle_Animation.gif보다 크게 그려진 파일(예: z2 팩에서 약 1.3배)이라 정지 이미지로 쓰지 않습니다. 라만차랜드 신부의 스킬 GIF는 캐릭터가 캔버스에 매우 작게 들어 있어 상한(2.0)에서도 idle보다 작게 보입니다. 라만차랜드 신부 폼 III에서는 `skill3_pose`(정지 포즈)가 같은 persona의 idle보다 커 보입니다 (원본 캔버스 크기 차이). 스킬 GIF 안의 돌진·도약은 의도된 움직임이라 앵커와 무관하게 발·중심이 옮겨질 수 있습니다.
 
 ## 스킬 히트 프레임 휴리스틱
 

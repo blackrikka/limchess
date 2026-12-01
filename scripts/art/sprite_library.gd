@@ -104,13 +104,42 @@ static func get_offset(unit_id: String, anim: String, star: int = 1) -> Vector2:
 	return Vector2(float(off[0]), float(off[1]))
 
 
-## Scale factor that makes the idle content `target_px` tall. Apply to the node's scale.
+## Scale factor that makes the idle figure `target_px` tall. Apply to the node's scale.
+## The idle scale is the base; a state's own scale is get_state_scale (base x figure scale).
 static func get_scale_for_height(unit_id: String, target_px: float, star: int = 1) -> float:
 	var meta := get_unit_meta(unit_id, star)
 	var ref := float(meta.get("scale_ref_height", 0.0))
 	if ref <= 0.0:
 		return 1.0
 	return target_px / ref
+
+
+## Per-state figure scale (importer): multiply the idle scale by this so the character in the
+## state is as tall as the idle character. 1.0 when the state has no figure measurement.
+static func get_figure_scale(unit_id: String, anim: String, star: int = 1) -> float:
+	var states: Dictionary = get_unit_meta(unit_id, star).get("states", {})
+	var src := resolve_state(states, anim)
+	if src.is_empty():
+		return 1.0
+	return float(states[src].get("figure_scale", 1.0))
+
+
+## Node scale for an animation: idle base scale x the state's figure scale.
+static func get_state_scale(unit_id: String, anim: String, target_px: float, star: int = 1) -> float:
+	return get_scale_for_height(unit_id, target_px, star) * get_figure_scale(unit_id, anim, star)
+
+
+## Idle character rectangle relative to the feet anchor, in unit px at `target_px` idle height.
+## Position is the top-left; the bottom edge is the feet line (about 0). Empty Rect2 when no skin.
+static func get_figure_rect(unit_id: String, target_px: float, star: int = 1) -> Rect2:
+	var meta := get_unit_meta(unit_id, star)
+	var states: Dictionary = meta.get("states", {})
+	if not states.has("idle") or not states["idle"].has("figure"):
+		return Rect2()
+	var fig: Array = states["idle"]["figure"]
+	var k := get_scale_for_height(unit_id, target_px, star)
+	return Rect2(float(fig[0]) * k, float(fig[1]) * k,
+			(float(fig[2]) - float(fig[0])) * k, (float(fig[3]) - float(fig[1])) * k)
 
 
 ## Normalized hit times (0 = first frame, 1 = last frame) for skill 1..3, from the

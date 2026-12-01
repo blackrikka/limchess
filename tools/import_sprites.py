@@ -31,6 +31,7 @@ import unicodedata
 import zipfile
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageSequence, ImageStat
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -265,6 +266,46 @@ def hit_frames(frames: list[Image.Image]) -> list[int]:
     return sorted(picked)
 
 
+# Figure (character) estimate used for anchors and per-state scale. Characters are dark,
+# low-saturation sprites; skill effects are bright or red and sparse. Percentiles keep a
+# few stray effect pixels from moving the bounds. Needs numpy (Pillow alone is not enough).
+FIG_ALPHA = 200
+FIG_MIN_PIXELS = 30
+FIG_SAT_MAX = 60
+FIG_LUM_MAX = 150
+# Per-state figure scale is clamped. Upscaling also enlarges the skill effects drawn in the same
+# gif (the effect canvas cannot be split from the figure), so the cap limits that side effect.
+# Persona packs whose skill canvas needs more than FIG_SCALE_MAX keep a smaller figure (documented).
+FIG_SCALE_MIN, FIG_SCALE_MAX = 0.5, 2.0
+NO_FIGURE_SCALE = {"dead"}  # states whose figure height is not a scale cue
+
+
+def figure_bounds(im: Image.Image):
+    """(left, top, right, bottom, cx) of the character in one RGBA frame, or None if empty.
+
+    bottom is the 99.5th percentile row of the figure pixels (feet line); cx is the median
+    column. Falls back to all opaque pixels when the dark mask finds too few pixels.
+    """
+    a = np.asarray(im, dtype=np.int32)
+    r, g, b, al = a[..., 0], a[..., 1], a[..., 2], a[..., 3]
+    opaque = al >= FIG_ALPHA
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    lum = (r * 299 + g * 587 + b * 114) // 1000
+    dark = opaque & ((mx - mn) < FIG_SAT_MAX) & (lum < FIG_LUM_MAX)
+    mask = dark if int(dark.sum()) >= FIG_MIN_PIXELS else opaque
+    ys, xs = np.nonzero(mask)
+    if ys.size == 0:
+        return None
+    return (
+        float(np.percentile(xs, 0.5)),
+        float(np.percentile(ys, 0.5)),
+        float(np.percentile(xs, 99.5)) + 1.0,
+        float(np.percentile(ys, 99.5)) + 1.0,
+        float(np.median(xs)) + 0.5,
+    )
+
+
 def choose_files(pdir: Path) -> dict:
     """Map (form, source_key) -> chosen file path. Plain names beat AF_2025_ duplicates."""
     cands: dict[tuple[int, str], list[tuple[bool, str, Path]]] = {}
@@ -405,21 +446,50 @@ def process_persona(pdir: Path, key: str, info: dict, out_root: Path, max_side: 
                 rel = f"{logical}/{logical}_{i:03d}.png"
                 im.save(out_dir / rel, optimize=True)
                 rels.append(rel)
+            # Feet anchor = the character's feet (not the canvas bottom): median over frames of
+            # the figure's bottom row and center column. Effects in skill canvases do not move it.
+            figs = [f for f in (figure_bounds(c) for c in cropped) if f is not None]
+            if figs:
+                ax = float(np.median([f[4] for f in figs]))
+                ay = float(np.median([f[3] for f in figs]))
+                fig_rel = [
+                    round(float(np.median([f[0] for f in figs])) - ax, 2),
+                    round(float(np.median([f[1] for f in figs])) - ay, 2),
+                    round(float(np.median([f[2] for f in figs])) - ax, 2),
+                    round(float(np.median([f[3] for f in figs])) - ay, 2),
+                ]
+                fig_h = float(np.median([f[3] - f[1] for f in figs]))
+                off_pair = [round(-ax, 2), round(-ay, 2)]
+            else:
+                fig_rel, fig_h = None, 0.0
+                off_pair = [round(ox, 2), round(oy, 2)]
             entry = {
                 "frames": rels,
                 "durations_ms": durs,
                 "size": list(cropped[0].size),
-                "offset": [round(ox, 2), round(oy, 2)],
+                "offset": off_pair,
                 "source_canvas": [W, H],
                 "source_file": path.name,
             }
+            if fig_rel is not None:
+                entry["figure"] = fig_rel
+                entry["figure_height"] = round(fig_h, 2)
             if inherited:
                 entry["inherited_from_form"] = min_form
             if logical in HIT_STATES:
                 entry["hit_frames"] = hit_frames(cropped)
             states[logical] = entry
             if logical == "idle":
-                ref_height = cropped[0].size[1]
+                ref_height = entry.get("figure_height") or cropped[0].size[1]
+        # Per-state figure scale: multiply the idle scale by this so the figure is idle-sized.
+        for st_name, entry in states.items():
+            fh = float(entry.get("figure_height") or 0.0)
+            # A lying (dead) figure is not as tall as a standing one: its height says nothing about scale.
+            if ref_height and fh > 0.0 and st_name not in NO_FIGURE_SCALE:
+                fs = min(max(ref_height / fh, FIG_SCALE_MIN), FIG_SCALE_MAX)
+            else:
+                fs = 1.0
+            entry["figure_scale"] = round(fs, 4)
         missing = [s for s in EXPECTED_STATES if s not in states]
         inherited_list = sorted(s for s, e in states.items() if e.get("inherited_from_form"))
         meta = {
@@ -436,8 +506,8 @@ def process_persona(pdir: Path, key: str, info: dict, out_root: Path, max_side: 
             "max_side": max_side,
             "scale_ref_height": ref_height,
             "anchor": {
-                "convention": "canvas_bottom_center",
-                "detail": "offset is the trimmed image's top-left relative to (source canvas width/2, source canvas height), scaled; place that point at the unit's feet",
+                "convention": "figure_feet",
+                "detail": "offset = -(figure median center x, figure 99.5th-percentile bottom row) in stored px; the character's feet sit at the unit feet point. figure = [l, t, r, b] of the character relative to that anchor. figure_scale multiplies the idle scale so the figure height matches idle.",
                 "units": "stored px (after scale)",
             },
             "missing_states": missing,

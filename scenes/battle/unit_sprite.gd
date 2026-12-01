@@ -7,7 +7,9 @@ extends Node2D
 ##
 ## - 구동: 소유자(Unit._process)가 advance(delta)를 매 프레임 부른다. 이 노드는 자체 _process를 쓰지 않는다.
 ## - 원점 = 발 위치. 오프셋은 SpriteLibrary.get_offset(발 기준 좌상단, 저장 px), 크기는 get_scale_for_height.
-## - 반전: 원본은 오른쪽을 본다. flip_h일 때 오프셋 x를 부호 반전해 발 위치를 유지한다.
+## - 반전: 원본은 오른쪽을 본다. flip_h일 때 텍스처 폭을 감안해 x = -x - 폭 으로 바꿔 발 위치를 유지한다
+##   (flip_h는 텍스처를 제자리에서 좌우 대칭하므로, 발 기준점이 x=0에 머물려면 이 식이어야 한다).
+## - 상태별 배율: 각 상태의 배율 = 대기 배율 × 상태의 figure_scale(임포터가 저장). 캐릭터 키가 상태마다 같게 보인다.
 ## - 시간: speed_scale = 행동 배율 × 배속(일시정지면 0). Engine.time_scale(합 슬로모션)은 AnimatedSprite2D가
 ##   프로세스 델타에 이미 반영하므로 여기서 다시 곱하지 않는다.
 ## - 스킨이 없으면 is_skinned()가 false이고 모든 메서드는 아무것도 하지 않는다.
@@ -37,6 +39,7 @@ var flash := 0.0     ## 0..1 흰색 플래시 강도
 var _anim: AnimatedSprite2D = null
 var _states: Dictionary = {}         # SpriteLibrary 상태 사전(폼별)
 var _offsets: Dictionary = {}        # 애니메이션 이름 -> 원본 기준 오프셋(좌향 반전 전)
+var _widths: Dictionary = {}         # 애니메이션 이름 -> 텍스처 폭(저장 px, 반전 오프셋 계산용)
 var _len_cache: Dictionary = {}      # 애니메이션 이름 -> 자연 길이(초)
 var _feet := Vector2.ZERO
 var _time_rate := 1.0                # 배속(0 = 일시정지)
@@ -70,6 +73,8 @@ func setup(skin_id: String, star_level: int, right: bool, height_px: float) -> b
 	add_child(_anim)
 	for a in SpriteLibrary.ANIM_NAMES:
 		_offsets[StringName(a)] = SpriteLibrary.get_offset(skin_id, a, star)
+		var src := SpriteLibrary.resolve_state(_states, a)
+		_widths[StringName(a)] = float((_states[src].get("size", [0]) as Array)[0]) if not src.is_empty() else 0.0
 	facing_right = right
 	_anim.flip_h = not right
 	set_target_height(height_px)
@@ -115,8 +120,14 @@ func set_facing(right: bool) -> void:
 func set_target_height(px: float) -> void:
 	target_height = px
 	if _anim != null:
-		var sc := SpriteLibrary.get_scale_for_height(unit_id, px, star)
-		_anim.scale = Vector2(sc, sc)
+		_apply_scale(current_anim())
+
+
+## 발 기준 idle 캐릭터의 윗변(유닛 원점 기준, 발 위치가 0 이라는 가정 아님: 발 위치 기준 상대값).
+## HUD(이름·SP)는 이 값으로 머리 위에 놓는다. 스킨이 없으면 -target_height.
+func idle_top_px() -> float:
+	var r := SpriteLibrary.get_figure_rect(unit_id, target_height, star)
+	return r.position.y if r.size.y > 0.0 else -target_height
 
 
 ## 배속 · 일시정지. 0 이면 애니메이션과 연출 타이머가 멈춘다.
@@ -275,8 +286,18 @@ func _anim_name(s: StringName) -> StringName:
 func _offset_for(anim: StringName) -> Vector2:
 	var off: Vector2 = _offsets.get(anim, _offsets.get(&"idle", Vector2.ZERO))
 	if not facing_right:
-		off.x = -off.x
+		# 좌우 반전: 텍스처가 [off.x, off.x + w] 안에서 대칭되므로 발 기준 x=0을 지키려면 -off.x - w.
+		var w: float = _widths.get(anim, _widths.get(&"idle", 0.0))
+		off.x = -off.x - w
 	return off
+
+
+## 상태 배율을 적용한다(대기 배율 × 상태 figure_scale).
+func _apply_scale(anim: StringName) -> void:
+	if _anim == null:
+		return
+	var sc := SpriteLibrary.get_state_scale(unit_id, String(anim), target_height, star)
+	_anim.scale = Vector2(sc, sc)
 
 
 func _play(anim: StringName) -> void:
@@ -284,6 +305,7 @@ func _play(anim: StringName) -> void:
 	_anim.frame = 0
 	_anim.frame_progress = 0.0
 	_anim.offset = _offset_for(anim)
+	_apply_scale(anim)
 	_anim.speed_scale = _rate * _time_rate
 	_anim.play(anim)
 	_setup_hits(anim)

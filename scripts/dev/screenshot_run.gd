@@ -24,7 +24,7 @@ func _ready() -> void:
 		get_tree().quit(2))
 	if "--persona-shots" in OS.get_cmdline_user_args():
 		call_deferred("_run_persona_shots")
-	elif "--battle-shots" in OS.get_cmdline_user_args():
+	elif "--battle-shots" in OS.get_cmdline_user_args() or "--align-battle" in OS.get_cmdline_user_args():
 		call_deferred("_run_battle_shots")
 	else:
 		call_deferred("_run")
@@ -65,12 +65,20 @@ func _run_battle_shots() -> void:
 	await _wait(0.2)
 	var ally_ids := ["lcb_meursault", "lcb_donquixote", "lcb_heathcliff"]
 	var enemy_ids := ["monster_hound", "monster_thug", "lcb_meursault"]
+	var ally_stars := [1, 2, 1]
+	var enemy_stars := [1, 1, 1]
+	if "--align-battle" in OS.get_cmdline_user_args():
+		# 정렬 검증용 조합: 실제 페르소나 아군 4 / 적 4 (폼 II·III 포함).
+		ally_ids = ["liu_gregor", "gregor_priest", "lcb_gregor", "zwei_gregor"]
+		ally_stars = [1, 2, 1, 3]
+		enemy_ids = ["monster_g_chief_gregor", "monster_night_awl_capitano_gregor", "monster_ryogopa_assistant_gregor", "edgar_heir_gregor"]
+		enemy_stars = [1, 1, 2, 1]
 	var ps: Array = []
 	var es: Array = []
 	for i in ally_ids.size():
-		ps.append({"unit_id": ally_ids[i], "star": 1 + (i % 2), "gifts": [], "cell": Vector2i(1 + i, 1 + (i % 2) * 2)})
+		ps.append({"unit_id": ally_ids[i], "star": ally_stars[i], "gifts": [], "cell": Vector2i(1 + i, 1 + (i % 2) * 2)})
 	for i in enemy_ids.size():
-		es.append({"unit_id": enemy_ids[i], "star": 1, "gifts": [], "cell": Vector2i(6 - i, 1 + i)})
+		es.append({"unit_id": enemy_ids[i], "star": enemy_stars[i], "gifts": [], "cell": Vector2i(6 - i, 1 + i)})
 	board.start(ps, es, {})
 	board.speed_scale = 1.0
 	await _snap("b00_start")
@@ -80,6 +88,9 @@ func _run_battle_shots() -> void:
 		for u in board.units:
 			if is_instance_valid(u):
 				line += " [%s t%d %s sprite=%s]" % [u.data.unit_id, u.team, u.state, str(u.has_skin_sprite())]
+				if "--align-battle" in OS.get_cmdline_user_args() and u.view != null:
+					var fy: float = u.global_position.y + Unit.SKIN_FEET_Y
+					line += " pos=(%d,%d) feetY=%d anim=%s fr=%d sc=%.2f" % [u.global_position.x, u.global_position.y, fy, u.view.current_anim(), u.view.anim_node().frame, u.view.anim_node().scale.x]
 		print("STATE k=%d%s" % [k, line])
 		await _snap("b%02d" % k)
 	print("BATTLE_SHOTS done")

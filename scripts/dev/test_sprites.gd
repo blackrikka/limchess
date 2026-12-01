@@ -159,7 +159,9 @@ func _test_facing_and_scale() -> void:
 	v.set_facing(false)
 	var off_l := v.anim_node().offset
 	_check(v.anim_node().flip_h, "enemy view is mirrored")
-	_check(is_equal_approx(off_l.x, -off_r.x) and is_equal_approx(off_l.y, off_r.y), "mirrored offset: x is negated, y kept (feet stay put)")
+	# 좌우 반전: 텍스처 폭 w 만큼 감안해 x = -x - w (발 기준 x=0 유지), y는 그대로.
+	var w := float((SpriteLibrary.get_unit_meta(SKIN, 1).get("states", {}).get("idle", {}).get("size", [0])as Array)[0])
+	_check(is_equal_approx(off_l.x, -off_r.x - w) and is_equal_approx(off_l.y, off_r.y), "mirrored offset: x = -x - width, y kept (feet stay put)")
 	v.set_facing(true)
 	_check(is_equal_approx(v.anim_node().offset.x, off_r.x), "facing back restores the offset")
 	v.set_target_height(150.0)
