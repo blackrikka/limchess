@@ -2,3 +2,5 @@
 *.import~
 assets/sprites/
 .godot_import.log
+__pycache__/
+*.pyc
