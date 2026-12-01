@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/dev/test_economy_tft.gd" id="1_ta2econ"]
+
+[node name="TestEconomyTft" type="Node"]
+script = ExtResource("1_ta2econ")

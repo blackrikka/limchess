@@ -16,6 +16,14 @@ const BASE_INCOME := 5
 const MAX_INTEREST := 5
 ## 버스 레벨 n의 누적 XP 임계값은 인덱스 n-1. 레벨 n→n+1 필요 XP = [n] - [n-1].
 const XP_THRESHOLDS := [0, 0, 2, 6, 10, 20, 36, 56, 80]
+## XP 곡선 v2(TFT_APPLICATION §2.4). 패시브 XP(FR-F) 병합 시점에만 true로 켠다.
+const XP_CURVE_V2 := false
+const XP_THRESHOLDS_V2 := [0, 0, 2, 6, 12, 22, 40, 64, 96]
+## 배치 가능 유닛 상한(증강 board_slots 포함).
+const MAX_BOARD_UNITS := 10
+## 전투 payload에서 가산되는 증강 키 / OR 처리되는 증강 키.
+const AUG_ADDITIVE_BATTLE_KEYS := ["start_team_sp", "start_team_mana", "clash_win_team_sp", "clash_win_team_mana"]
+const AUG_OR_BATTLE_KEYS := ["clash_loss_half_power"]
 ## LCB 시너지 단계(인덱스 1/2/3 = T1/T2/T3)별 추가 무료 리롤(기본 +1과 별도). 비누적: T2 +1, T3도 +1(T2 값과 동일, 누적 아님).
 const LCB_REROLL_BY_TIER := [0, 0, 1, 1]
 ## 히든 시너지(kind 3) 카운트: 고유 sinner_id 수. 적 전용(sinner_id < 0)은 제외.
@@ -55,6 +63,17 @@ var free_rerolls: int = 0
 ## 사건 변조: clash_loss_half_power(bool), clash_win_team_mana(int), clash_win_team_sp(int),
 ## start_team_sp(int), first_battle_atk_speed_mult(float).
 var battle_modifiers: Dictionary = {}
+## 상점 잠금(다음 라운드 상점 1회 보존). consume_shop_lock()이 소비한다.
+var shop_locked: bool = false
+## 라이벌 점유 수량 {unit_id: int}. 쓰기는 TA-1/FR-B 담당, 읽기는 UnitPool이 덕 타이핑으로 한다.
+var rival_holdings: Dictionary = {}
+## 선택한 증강체 id 목록 / 증강 누적 효과 {key: value}(숫자 가산, synergy_bonus는 {kw: int}).
+var augments: Array[String] = []
+var augment_mods: Dictionary = {}
+## 설정: 전투 개시 시 벤치→보드 자동 배치(기본 ON).
+var board_auto_fill: bool = true
+## 런 시드(FR-F와 같은 이름). 이 파일에서는 저장/불러오기만 한다.
+var run_seed: int = 0
 
 
 func _init() -> void:
@@ -79,6 +98,10 @@ func new_run() -> void:
 	event_flags.clear()
 	map_data.clear()
 	battle_modifiers.clear()
+	shop_locked = false
+	rival_holdings.clear()
+	augments.clear()
+	augment_mods.clear()
 	free_rerolls = 0
 	_reset_slots()
 	_emit_all()
@@ -109,7 +132,7 @@ func heal_dante(n: int) -> void:
 
 ## 현재 버스 레벨에서 보드에 배치 가능한 최대 유닛 수.
 func get_max_units_on_board() -> int:
-	return mini(bus_level, MAX_BUS_LEVEL)
+	return mini(bus_level + int(augment_value("board_slots", 0.0)), MAX_BOARD_UNITS)
 
 
 func count_board_units() -> int:
@@ -120,19 +143,60 @@ func count_board_units() -> int:
 	return n
 
 
-## 벤치 빈 칸에 유닛 추가 후 자동 합성 시도. 빈 칸이 없으면 false.
+## 벤치 빈 칸에 유닛 추가 후 자동 합성 시도.
+## 벤치가 가득 찼으면: 1★ 유닛이고 보드+벤치에 같은 1★ 사본이 2개 이상일 때만 합성 완성 구매(_merge_incoming). 아니면 false.
 func add_unit_to_bench(unit_id: String, star: int = 1) -> bool:
-	var idx := -1
-	for i in range(BENCH_SIZE):
-		if bench[i] == null:
-			idx = i
-			break
+	var idx := _first_empty_bench()
 	if idx < 0:
-		return false
+		if star != 1 or copies_owned(unit_id, 1) < 2:
+			return false
+		_merge_incoming(unit_id)
+		return true
 	bench[idx] = _make_instance(unit_id, star)
 	EventBus.bench_changed.emit()
 	try_merge()
 	return true
+
+
+## 구매 가능 여부: 벤치 빈 칸이 있거나, 보드+벤치에 같은 1★ 사본이 2개 이상 있다.
+func can_accept_unit(unit_id: String) -> bool:
+	return _first_empty_bench() >= 0 or copies_owned(unit_id, 1) >= 2
+
+
+## 보드+벤치에서 unit_id이고 star가 같은 유닛 수.
+func copies_owned(unit_id: String, star: int = 1) -> int:
+	var n := 0
+	for arr in [board, bench]:
+		for inst in arr:
+			if inst != null and String(inst["unit_id"]) == unit_id and int(inst["star"]) == star:
+				n += 1
+	return n
+
+
+## 들어오는 1★ 유닛 = 세 번째 사본. 기존 1★ 사본 2개(보드 우선)를 합쳐 2★ 한 개로 만든다. 연쇄 합성 포함.
+func _merge_incoming(unit_id: String) -> void:
+	var refs: Array = []
+	for i in range(board.size()):
+		if _is_one_star(board[i], unit_id):
+			refs.append(Vector2i(0, i))
+	for i in range(bench.size()):
+		if _is_one_star(bench[i], unit_id):
+			refs.append(Vector2i(1, i))
+	if refs.size() < 2:
+		return
+	_apply_merge([refs[0], refs[1]])
+	try_merge()
+
+
+func _is_one_star(inst: Variant, unit_id: String) -> bool:
+	return inst != null and String(inst["unit_id"]) == unit_id and int(inst["star"]) == 1
+
+
+func _first_empty_bench() -> int:
+	for i in range(BENCH_SIZE):
+		if bench[i] == null:
+			return i
+	return -1
 
 
 ## 보드+벤치에서 같은 unit_id·star 3개를 찾아 star+1 한 개로 합친다. 반복 수행.
@@ -147,6 +211,14 @@ func try_merge() -> bool:
 		_apply_merge(triple)
 		merged_any = true
 	return merged_any
+
+
+## 판매 미리보기(UI 호버용). 실제 판매와 같은 환급 값, 상태는 바꾸지 않는다. 빈 칸이면 0.
+func sell_preview(from_board: bool, index: int) -> int:
+	var arr: Array = board if from_board else bench
+	if index < 0 or index >= arr.size() or arr[index] == null:
+		return 0
+	return _sell_refund(arr[index])
 
 
 ## 판매. from_board=true면 board[index], 아니면 bench[index]. 환급 골드를 반환(실패 시 0).
@@ -370,22 +442,11 @@ func move_unit(from_zone: String, from_idx: int, to_zone: String, to_idx: int) -
 ## tier = 도달한 가장 높은 임계값(미달성 0). 예: 화상 4명이면 tier 4.
 ## 모든 시너지를 포함하며(비활성은 0/0), LCB/키워드/테마 규칙은 SynergyData에 따른다.
 func compute_synergies() -> Dictionary:
-	var seen: Dictionary = {}
-	var datas: Array[UnitData] = []
-	for inst in board:
-		if inst == null:
-			continue
-		var uid := String(inst["unit_id"])
-		if seen.has(uid):
-			continue
-		seen[uid] = true
-		var d := DataRegistry.get_unit(uid)
-		if d != null:
-			datas.append(d)
-
+	var datas := _board_datas()
+	var bonus := effective_synergy_bonus()
 	var result: Dictionary = {}
 	for syn in DataRegistry.all_synergies():
-		var count := _synergy_count(syn, datas)
+		var count := _synergy_count(syn, datas) + int(bonus.get(syn.synergy_id, 0))
 		var tier := 0
 		for t in syn.thresholds:
 			if count >= t:
@@ -396,18 +457,23 @@ func compute_synergies() -> Dictionary:
 
 ## 라운드 종료 수입. 기본 5 + 이자(gold/10, 최대 5) + 연승/연패 보너스 + LCB 시너지 보너스.
 ## 즉시 add_gold 적용, 무료 리롤 +1. 내역 반환: {"base","interest","streak","synergy","total"}.
+## 증강 보정: 이자 상한 +interest_cap, 수입 +flat_income, 무료 리롤 +free_reroll. round_no += 1.
 func end_round_income() -> Dictionary:
 	var base := BASE_INCOME
-	var interest := mini(floori(float(gold) / 10.0), MAX_INTEREST)
+	var interest_cap := MAX_INTEREST + int(augment_value("interest_cap", 0.0))
+	var interest := mini(floori(float(gold) / 10.0), interest_cap)
 	var streak := _streak_bonus()
 	var syn: Dictionary = compute_synergies()
 	var syn_bonus := _synergy_income_bonus(syn)
 	var lcb_reroll := _lcb_reroll_bonus(syn)
-	var total := base + interest + streak + syn_bonus
+	var flat := int(augment_value("flat_income", 0.0))
+	var aug_reroll := int(augment_value("free_reroll", 0.0))
+	var total := base + interest + streak + syn_bonus + flat
 	add_gold(total)
-	free_rerolls += 1 + lcb_reroll
+	free_rerolls += 1 + lcb_reroll + aug_reroll
+	round_no += 1
 	return {"base": base, "interest": interest, "streak": streak, "synergy": syn_bonus,
-		"lcb_reroll": lcb_reroll, "total": total}
+		"lcb_reroll": lcb_reroll, "flat_income": flat, "augment_reroll": aug_reroll, "total": total}
 
 
 ## 전투 노드 결과 기록. 승: 연승+1, 연패 0 / 패: 연승 0, 연패+1. (비전투 노드는 호출하지 않는다.)
@@ -447,10 +513,12 @@ func add_bus_xp(amount: int) -> void:
 
 
 ## 현재 레벨 → 다음 레벨까지 필요한 XP. 최대 레벨이면 0.
-func xp_to_next_level(level: int) -> int:
+## v2=true면 XP_THRESHOLDS_V2 표를 쓴다. 기본값은 XP_CURVE_V2 플래그.
+func xp_to_next_level(level: int, v2: bool = XP_CURVE_V2) -> int:
 	if level < 2 or level >= MAX_BUS_LEVEL:
 		return 0
-	return maxi(1, int(XP_THRESHOLDS[level]) - int(XP_THRESHOLDS[level - 1]))
+	var t: Array = XP_THRESHOLDS_V2 if v2 else XP_THRESHOLDS
+	return maxi(1, int(t[level]) - int(t[level - 1]))
 
 
 func reroll_cost() -> int:
@@ -479,6 +547,12 @@ func save_to_dict() -> Dictionary:
 		"shop": shop.duplicate(true),
 		"free_rerolls": free_rerolls,
 		"battle_modifiers": battle_modifiers.duplicate(true),
+		"shop_locked": shop_locked,
+		"rival_holdings": rival_holdings.duplicate(true),
+		"augments": augments.duplicate(),
+		"augment_mods": augment_mods.duplicate(true),
+		"board_auto_fill": board_auto_fill,
+		"run_seed": run_seed,
 	}
 
 
@@ -502,10 +576,171 @@ func load_from_dict(d: Dictionary) -> void:
 	event_flags = (d.get("event_flags", {}) as Dictionary).duplicate(true)
 	map_data = (d.get("map_data", {}) as Dictionary).duplicate(true)
 	battle_modifiers = (d.get("battle_modifiers", {}) as Dictionary).duplicate(true)
+	shop_locked = bool(d.get("shop_locked", false))
+	rival_holdings = (d.get("rival_holdings", {}) as Dictionary).duplicate(true)
+	augments.clear()
+	for a in d.get("augments", []):
+		augments.append(String(a))
+	augment_mods = (d.get("augment_mods", {}) as Dictionary).duplicate(true)
+	board_auto_fill = bool(d.get("board_auto_fill", true))
+	run_seed = int(d.get("run_seed", 0))
 	board = _load_slots(d.get("board", []), BOARD_SIZE)
 	bench = _load_slots(d.get("bench", []), BENCH_SIZE)
 	shop = _load_slots(d.get("shop", []), SHOP_SIZE)
 	_emit_all()
+
+
+# ---------------------------------------------------------------- 상점 잠금 · 자동 배치 · 기프트 획득 · 증강 (TA-2)
+
+## 상점 잠금 토글. 반환 = 새 상태.
+func toggle_shop_lock() -> bool:
+	shop_locked = not shop_locked
+	EventBus.shop_changed.emit()
+	return shop_locked
+
+
+## 라운드 시작 시 호출. 잠겨 있었으면 true를 반환하고 잠금을 푼다(상점 1회 보존 후 해제).
+func consume_shop_lock() -> bool:
+	if not shop_locked:
+		return false
+	shop_locked = false
+	return true
+
+
+## 전투 개시 자동 배치. 벤치 유닛을 (코스트 내림, 별 내림, 벤치 인덱스 오름) 순으로 배치 한도까지 보드에 올린다.
+## 반환 = 배치 수. board_auto_fill이 false면 0.
+func auto_fill_board() -> int:
+	if not board_auto_fill:
+		return 0
+	var room := get_max_units_on_board() - count_board_units()
+	if room <= 0:
+		return 0
+	var cands: Array = []
+	for i in range(BENCH_SIZE):
+		var inst = bench[i]
+		if inst == null:
+			continue
+		cands.append({"idx": i, "cost": _unit_cost(String(inst["unit_id"])), "star": int(inst["star"])})
+	cands.sort_custom(_bench_order_less)
+	var placed := 0
+	for c in cands:
+		if placed >= room:
+			break
+		var bidx := int(c["idx"])
+		var cell := _auto_fill_cell(_unit_range(String(bench[bidx]["unit_id"])))
+		if cell < 0:
+			break
+		board[cell] = bench[bidx]
+		bench[bidx] = null
+		placed += 1
+	if placed > 0:
+		EventBus.board_changed.emit()
+		EventBus.bench_changed.emit()
+		EventBus.synergy_changed.emit()
+	return placed
+
+
+func _bench_order_less(a: Dictionary, b: Dictionary) -> bool:
+	if int(a["cost"]) != int(b["cost"]):
+		return int(a["cost"]) > int(b["cost"])
+	if int(a["star"]) != int(b["star"]):
+		return int(a["star"]) > int(b["star"])
+	return int(a["idx"]) < int(b["idx"])
+
+
+## 사거리별 선호 열 → 행 순서(1,2,0,3)로 첫 빈 칸. 없으면 아무 빈 칸. 없으면 -1.
+func _auto_fill_cell(attack_range: int) -> int:
+	var cols: Array = [3, 2]
+	if attack_range >= 3:
+		cols = [0, 1]
+	elif attack_range == 2:
+		cols = [2, 1]
+	for col in cols:
+		for row in [1, 2, 0, 3]:
+			var idx: int = row * 4 + int(col)
+			if board[idx] == null:
+				return idx
+	for idx in range(BOARD_SIZE):
+		if board[idx] == null:
+			return idx
+	return -1
+
+
+## 기프트 획득. 같은 base이고 강화 가능(plus < 2)한 사본 중 장착본 우선, 그다음 plus가 높은 것을 +1.
+## 대상이 없으면 gift_id를 보관함에 추가. 반환 = 획득 결과 id.
+func gain_gift(gift_id: String) -> String:
+	var base := gift_base_id(gift_id)
+	var best: Dictionary = {}
+	var best_rank := 1000000
+	for ref in enhance_candidates():
+		var gid := String(ref["gift_id"])
+		if gift_base_id(gid) != base:
+			continue
+		var lvl := gift_plus_level(gid)
+		if lvl >= MAX_GIFT_PLUS:
+			continue
+		var rank := (0 if String(ref["where"]) == "unit" else 10) - lvl
+		if best.is_empty() or rank < best_rank:
+			best = ref
+			best_rank = rank
+	if best.is_empty():
+		owned_gifts.append(gift_id)
+		EventBus.gifts_changed.emit()
+		return gift_id
+	var result := _enhanced_id(String(best["gift_id"]))
+	enhance_gift_ref(best)
+	return result
+
+
+## ---- 증강 훅 (AugmentLogic이 augment_mods를 채운다)
+
+## 증강 누적 수치. 없으면 default_v.
+func augment_value(key: String, default_v: float = 0.0) -> float:
+	if not augment_mods.has(key):
+		return default_v
+	return float(augment_mods[key])
+
+
+## 보드 위 키워드 시너지 보정 {synergy_id: int}: augment_mods.synergy_bonus + crown(보드 최다 키워드 +2).
+## crown: 카운트 > 0인 키워드 중 최다, 동률은 Enums.Keyword 값이 작은 쪽. 키워드 시너지(kind 1)만 대상.
+func effective_synergy_bonus() -> Dictionary:
+	var out: Dictionary = {}
+	var raw: Variant = augment_mods.get("synergy_bonus", {})
+	if raw is Dictionary:
+		for k in (raw as Dictionary).keys():
+			out[String(k)] = int(raw[k])
+	if int(augment_value("crown", 0.0)) > 0:
+		var datas := _board_datas()
+		var best_id := ""
+		var best_count := 0
+		var best_kw := 0
+		for syn in DataRegistry.all_synergies():
+			if syn.kind != 1:
+				continue
+			var c := _synergy_count(syn, datas)
+			if c <= 0:
+				continue
+			if c > best_count or (c == best_count and syn.keyword < best_kw):
+				best_id = syn.synergy_id
+				best_count = c
+				best_kw = syn.keyword
+		if best_id != "":
+			out[best_id] = int(out.get(best_id, 0)) + 2
+	return out
+
+
+## 전투 시작 payload: battle_modifiers 사본에 증강 값을 합친다. battle_modifiers 원본은 바꾸지 않는다.
+## synergy_bonus는 팀 0 전용으로 {0: effective_synergy_bonus()}를 항상 넣는다.
+func battle_payload_modifiers() -> Dictionary:
+	var out: Dictionary = battle_modifiers.duplicate(true)
+	for key in AUG_ADDITIVE_BATTLE_KEYS:
+		if augment_mods.has(key):
+			out[key] = out.get(key, 0) + augment_mods[key]
+	for key in AUG_OR_BATTLE_KEYS:
+		if augment_mods.has(key):
+			out[key] = bool(out.get(key, false)) or bool(augment_mods[key])
+	out["synergy_bonus"] = {0: effective_synergy_bonus()}
+	return out
 
 
 # ---------------------------------------------------------------- 내부 구현
@@ -621,13 +856,38 @@ func _set_slot(ref: Vector2i, value: Variant) -> void:
 	arr[ref.y] = value
 
 
+## 판매 환급 = cost × SELL_MULT[star-1] − (star≥2이고 cost≥2이면 1). 계약서 §3: cost 1은 −1 없음.
 func _sell_refund(inst: Dictionary) -> int:
-	var d := DataRegistry.get_unit(String(inst["unit_id"]))
-	var cost := 1
-	if d != null:
-		cost = d.cost
+	var cost := _unit_cost(String(inst["unit_id"]))
 	var star := clampi(int(inst["star"]), 1, MAX_STAR)
-	return cost * int(SELL_MULT[star - 1])
+	var penalty := 1 if (star >= 2 and cost >= 2) else 0
+	return maxi(0, cost * int(SELL_MULT[star - 1]) - penalty)
+
+
+func _unit_cost(unit_id: String) -> int:
+	var d := DataRegistry.get_unit(unit_id)
+	return d.cost if d != null else 1
+
+
+func _unit_range(unit_id: String) -> int:
+	var d := DataRegistry.get_unit(unit_id)
+	return d.attack_range if d != null else 1
+
+
+func _board_datas() -> Array[UnitData]:
+	var seen: Dictionary = {}
+	var datas: Array[UnitData] = []
+	for inst in board:
+		if inst == null:
+			continue
+		var uid := String(inst["unit_id"])
+		if seen.has(uid):
+			continue
+		seen[uid] = true
+		var d := DataRegistry.get_unit(uid)
+		if d != null:
+			datas.append(d)
+	return datas
 
 
 ## 시너지 한 개의 보드 카운트. 히든(kind 3)은 고유 sinner_id 수, 그 외는 유닛 매칭 수.

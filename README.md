@@ -174,10 +174,10 @@ godot --headless --path /절대/경로/limchess res://scripts/dev/smoke_test.tsc
 godot --headless --path /절대/경로/limchess res://scripts/dev/keyword_duel.tscn
 godot --headless --path /절대/경로/limchess res://scripts/dev/keyword_duel.tscn -- --seeds=100 --only=S1,S3
 ```
-- `--seeds=N`(기본 100), `--only=S0,S4`(지정한 시나리오만; 결정성 검사는 항상 실행), `--interleave`(진단용: 시작 직후 양 팀 유닛을 교차 순서로 틱, 아래 참고).
+- `--seeds=N`(기본 시나리오당 100; S6·S7은 기본 40이며 `--seeds`를 주면 N을 따른다), `--only=S0,S4`(지정한 시나리오만; 결정성 검사는 항상 실행), `--interleave`(진단용: 시작 직후 양 팀 유닛을 교차 순서로 틱, 아래 참고).
 - 출력: 시나리오별 승률(시너지 켬/끔), Δ, 평균 전투 시간, 시간 초과 수, 팀 A 피해의 키워드별 비중, 그리고 단언 결과.
-- 단언 위반이 하나라도 있으면 종료 코드 1입니다. 전체 실행은 시드 100개 기준 약 10분 걸립니다.
-- 알려진 편향: `BattleBoard.step()`은 생성 순서대로 유닛을 틱하므로 팀 0(아군 쪽)이 같은 틱의 동시 공격에서 먼저 맞힙니다. 대칭 편성(S0)에서도 팀 0 승률이 약 84~89%로 나옵니다. `--interleave`로 순서를 섞으면 약 50%로 돌아오므로, 승률 절대값보다 켬/끔 차이를 보고 판단하세요.
+- 단언 위반이 하나라도 있으면 종료 코드 1입니다. 전체 기본 실행은 약 3~4분 걸립니다(S0 자동 재실행은 제거됨; S0 밴드를 벗어나면 `--seeds=300`으로 직접 다시 돌리세요).
+- 틱 순서: `BattleBoard.step()`은 매 스텝 유닛 순서를 무작위로 섞어(시드 고정 시 결정적) 동시 공격에서 한 팀이 늘 먼저 맞히는 편향을 없앴습니다. 이전에는 팀 0 승률이 대칭 편성(S0)에서 약 84~89%였습니다. `--interleave`는 진단용으로 남아 있습니다.
 
 ### 그레고르 로스터 검사 (헤드리스)
 ```
@@ -209,3 +209,12 @@ godot --headless --path /절대/경로/limchess res://scripts/dev/autoplay_bot.t
 - 원작의 이미지, 음악, 음성, 대사 원문, 폰트 파일은 저장소에 포함하지 않습니다.
 - 모든 비주얼(유닛 플레이트, 노드 아이콘, 패널, 버튼)은 코드(`_draw`, `StyleBoxFlat`, `Label`)로 그립니다. 죄인 색 등은 식별을 위한 색 참조입니다.
 - 인물과 단체의 이름은 게임 내 식별 목적으로만 사용합니다. 외부에 배포하거나 상업적으로 쓰려면 원작 권리자의 가이드라인과 폰트 라이선스를 별도로 확인하세요.
+
+## 스프라이트 (로컬 전용)
+
+- 팬 스프라이트는 `assets/sprites/`(gitignore, 커밋 금지)에 임포트해 두고 `SpriteLibrary`가 읽습니다. 없으면 플레이트 드로잉으로 동작합니다. 임포트 방법은 `docs/SPRITES.md`.
+- 재생 로직은 `scenes/battle/unit_sprite.gd`(`UnitSprite`)에 있고, `Unit`이 소유하며 FSM 상태(`pose` / `start_action` / `hurt`)가 호출합니다. 배속·일시정지는 `speed_scale`로 반영하고, 합 슬로모션(`Engine.time_scale`)은 엔진이 자동 반영합니다.
+- 원본은 오른쪽을 봅니다. 아군은 그대로, 적은 좌우 반전(오프셋 x 부호 반전)합니다.
+- 개발용 오버라이드: `--skin-all=<persona_key 또는 unit_id>` 또는 env `LIMCHESS_SKIN_ALL`, `--no-sprites`.
+- 포즈 보드(페르소나별 idle/move/hurt/guard/skill/dead 한 장): `xvfb-run -a -s "-screen 0 1280x720x24" godot --path . res://scripts/dev/screenshot_run.tscn -- --persona-shots --personas=liu6_gregor --out=/abs/dir --timeout=300`
+- 테스트: `godot --headless --path . res://scripts/dev/test_sprites.tscn` (에셋이 없으면 스킨 검사는 SKIP).

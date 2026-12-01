@@ -7,8 +7,8 @@ extends Node2D
 const STAR_MULT := [1.0, 1.8, 3.2]
 const MAX_SP := 45
 ## 스킨 유닛: 아이들 스프라이트를 이 높이(화면 px)로 그리고, 발 위치는 칸 중심 기준 아래쪽.
-const SKIN_HEIGHT_PX := 150.0
-const SKIN_FEET_Y := 40.0
+const SKIN_HEIGHT_PX := 120.0
+const SKIN_FEET_Y := 44.0
 ## 원본 스프라이트의 공격 방향은 오른쪽. 아군은 그대로, 적은 좌우 반전.
 const SKIN_NATIVE_FACES_RIGHT := true
 const SKIN_OVERRIDE_KEY := "__skin_all__"
@@ -30,7 +30,7 @@ const BANQUET_MULT := 1.35           # 출혈 T3 붉은 연회: 출혈 대상에
 const CHARGE_X4_MIN := 10            # X4 과전류: 이 이상 소모한 스킬의 마지막 코인이 진동 폭발
 const RUPTURE_CRIT_P := 10           # 파열 T3 쾌감: 파열 p 이상 대상의 코인은 확정 치명
 const SHIELD_CAP_RATIO := 0.25       # 보호막 상한(최대 HP 비율)
-const CHARGE_SHIELD_RATIO := 0.06    # 충전 T2: 소모 시 최대 HP 비율 보호막
+const CHARGE_SHIELD_RATIO := 0.12    # 충전 T2: 소모 시 최대 HP 비율 보호막
 const CHARGE_SHIELD_DUR := 5.0
 const CHARGE_MANA_MULT := 1.2        # 충전 T2: 충전 유닛 마나 획득 배율
 const STAGGER_DUR := 1.2             # HP 경직 기본 지속
@@ -912,7 +912,8 @@ func _draw_skin_hud(cv: CanvasItem) -> void:
 	if data == null:
 		return
 	var fnt: Font = ThemeDB.fallback_font
-	var top := SKIN_FEET_Y - SKIN_HEIGHT_PX   # 아이들 머리 위치(유닛 원점 기준)
+	var top := SKIN_FEET_Y - SKIN_HEIGHT_PX   # 아이들 머리 위치(유닛 원점 기준). 스프라이트 idle 상단과 같다.
+	var bar_y := SKIN_FEET_Y + 4.0            # 발 아래 HP 바
 	cv.draw_string_outline(fnt, Vector2(-40, top - 4), data.display_name, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 9, 3, Color(0, 0, 0, 0.85))
 	cv.draw_string(fnt, Vector2(-40, top - 4), data.display_name, HORIZONTAL_ALIGNMENT_CENTER, 80.0, 9, LimbusTheme.BONE)
 	# 성급 별 (이름 왼쪽)
@@ -923,14 +924,14 @@ func _draw_skin_hud(cv: CanvasItem) -> void:
 	cv.draw_string(fnt, Vector2(40, top - 9.0), str(sp), HORIZONTAL_ALIGNMENT_CENTER, 20.0, 8, LimbusTheme.BONE)
 	# 체력 / 마나 바 (발 아래)
 	var hp_ratio := clampf(hp / max_hp, 0.0, 1.0) if max_hp > 0.0 else 0.0
-	cv.draw_rect(Rect2(-40, 46, 80, 4), LimbusTheme.PANEL_LIGHT)
-	cv.draw_rect(Rect2(-40, 46, 80.0 * hp_ratio, 4), LimbusTheme.HP_GREEN)
-	_draw_shield_bar(cv, Vector2(-40, 46), hp_ratio, 4.0)
-	cv.draw_rect(Rect2(-40, 52, 80, 3), LimbusTheme.PANEL_LIGHT)
-	cv.draw_rect(Rect2(-40, 52, 80.0 * clampf(mana / max_mana, 0.0, 1.0), 3), LimbusTheme.MANA)
+	cv.draw_rect(Rect2(-40, bar_y, 80, 4), LimbusTheme.PANEL_LIGHT)
+	cv.draw_rect(Rect2(-40, bar_y, 80.0 * hp_ratio, 4), LimbusTheme.HP_GREEN)
+	_draw_shield_bar(cv, Vector2(-40, bar_y), hp_ratio, 4.0)
+	cv.draw_rect(Rect2(-40, bar_y + 6.0, 80, 3), LimbusTheme.PANEL_LIGHT)
+	cv.draw_rect(Rect2(-40, bar_y + 6.0, 80.0 * clampf(mana / max_mana, 0.0, 1.0), 3), LimbusTheme.MANA)
 	# 키워드 칩 줄 (바 밑), 진동 게이지 힌트
-	_draw_chips(cv, fnt, Vector2(-60, 57))
-	_draw_gauge_hint(cv, Vector2(-40, 70))
+	_draw_chips(cv, fnt, Vector2(-60, bar_y + 11.0))
+	_draw_gauge_hint(cv, Vector2(-40, bar_y + 24.0))
 	if state == &"clash":
 		cv.draw_arc(Vector2(0, SKIN_FEET_Y - SKIN_HEIGHT_PX * 0.5), 46.0, 0.0, TAU, 32, LimbusTheme.GOLD, 2.0)
 	elif state == &"stagger":
