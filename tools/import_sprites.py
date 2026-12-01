@@ -831,7 +831,10 @@ def main() -> int:
     ap.add_argument("--map", default=str(REPO_ROOT / "tools" / "persona_map.json"))
     ap.add_argument("--max-side", type=int, default=512)
     ap.add_argument("--contact-sheets", default=None, help="directory for one contact sheet PNG per output dir")
+    ap.add_argument("--only", nargs="+", default=None, metavar="PERSONA_KEY",
+                    help="import only these persona_keys (fast re-import after an override change)")
     args = ap.parse_args()
+    only = set(args.only) if args.only else None
 
     out_root = Path(args.out).resolve()
     out_root.mkdir(parents=True, exist_ok=True)
@@ -865,6 +868,8 @@ def main() -> int:
                 info = {"sinner": auto_key(last) or last, "unit_id": None, "note": ""}
                 unmapped.append(name)
                 print(f"warning: '{name}' is not in persona_map.json; using key '{key}' with unit_id null", file=sys.stderr)
+            if only is not None and key not in only:
+                continue
             if key in used_keys:
                 print(f"error: persona_key '{key}' used twice, skipping {name}", file=sys.stderr)
                 continue

@@ -9,7 +9,15 @@
     "persona_key": "lce_ego_aedd_gregor",
     "sinner": "gregor",
     "unit_id": "monster_lce_ego_aedd_gregor",
-    "note": "enemy-only elite (BURN)"
+    "note": "enemy-only elite (BURN)",
+    "state_scale": {
+      "move": 0.763,
+      "guard": 0.653,
+      "evade": 0.715,
+      "skill_1": 0.77,
+      "skill_2": 0.657,
+      "skill_3": 1.259
+    }
   },
   "G사 일등대리 그레고르": {
     "persona_key": "g_chief_gregor",
@@ -21,19 +29,39 @@
     "persona_key": "zwei4_gregor",
     "sinner": "gregor",
     "unit_id": "zwei_gregor",
-    "note": "player unit (ZWEI 3-cost, TREMOR)"
+    "note": "player unit (ZWEI 3-cost, TREMOR)",
+    "state_scale": {
+      "move": 0.676,
+      "guard": 0.771,
+      "skill_1": 0.782
+    }
   },
   "남부 리우 협회 6과 그레고르": {
     "persona_key": "liu6_gregor",
     "sinner": "gregor",
     "unit_id": "liu_gregor",
-    "note": "player unit (existing)"
+    "note": "player unit (existing)",
+    "state_scale": {
+      "move": 0.61,
+      "hurt": 0.776,
+      "guard": 0.779,
+      "skill_1": 0.721,
+      "skill_2": 0.737,
+      "skill_3": 0.584
+    }
   },
   "라만차랜드 신부 그레고르": {
     "persona_key": "lamancha_priest_gregor",
     "sinner": "gregor",
     "unit_id": "gregor_priest",
-    "note": "player unit (existing); 3 forms: I (no prefix), II_ (star 2), III_ (star 3)"
+    "note": "player unit (existing); 3 forms: I (no prefix), II_ (star 2), III_ (star 3)",
+    "state_scale": {
+      "move": 0.602,
+      "hurt": 0.713,
+      "skill_1": 1.4,
+      "skill_2": 1.27,
+      "skill_3": 1.31
+    }
   },
   "료.고.파. 조수 그레고르": {
     "persona_key": "ryogopa_assistant_gregor",
@@ -57,13 +85,25 @@
     "persona_key": "lobotomy_lamp_ego_gregor",
     "sinner": "gregor",
     "unit_id": "monster_lobotomy_lamp_ego_gregor",
-    "note": "enemy-only elite (TREMOR)"
+    "note": "enemy-only elite (TREMOR)",
+    "state_scale": {
+      "move": 0.664,
+      "hurt": 0.788,
+      "guard": 0.733,
+      "evade": 0.783,
+      "skill_3": 0.779
+    }
   },
   "오트쿠튀르 르루주 B2F 타래둥지 그레고르": {
     "persona_key": "tarae_nest_b2f_gregor",
     "sinner": "gregor",
     "unit_id": "monster_tarae_nest_b2f_gregor",
-    "note": "enemy-only normal; no Skill_*.gif; no Evade skill"
+    "note": "enemy-only normal; no Skill_*.gif; no Evade skill",
+    "state_scale": {
+      "move": 0.576,
+      "hurt": 0.784,
+      "evade": 0.795
+    }
   },
   "장미스패너 공방 해결사 그레고르": {
     "persona_key": "rose_spanner_fixer_gregor",
@@ -75,7 +115,17 @@
     "persona_key": "dawn_office_head_gregor",
     "sinner": "gregor",
     "unit_id": "monster_dawn_office_head_gregor",
-    "note": "enemy-only elite (RUPTURE); has Counter.gif"
+    "note": "enemy-only elite (RUPTURE); has Counter.gif",
+    "state_scale": {
+      "move": 0.551,
+      "hurt": 0.766,
+      "guard": 0.738,
+      "evade": 0.794,
+      "skill_1": 0.78,
+      "skill_2": 0.743,
+      "counter": 0.794
+    },
+    "figure_height_px": 202.9
   },
   "쌍갈고리 해적단 부선장 그레고르": {
     "persona_key": "twin_hook_pirate_vice_gregor",
@@ -111,7 +161,16 @@
     "persona_key": "lcb_donquixote",
     "sinner": "donquixote",
     "unit_id": "lcb_donquixote",
-    "note": "player unit (existing lcb_donquixote, BLEED); pack has AF_2025 duplicates and Old_Idle_Sprite (ignored)"
+    "note": "player unit (existing lcb_donquixote, BLEED); pack has AF_2025 duplicates and Old_Idle_Sprite (ignored)",
+    "state_scale": {
+      "skill_1": 0.44,
+      "skill_2": 0.44,
+      "skill_3": 0.264,
+      "move": 0.37,
+      "hurt": 0.517,
+      "guard": 0.483,
+      "evade": 0.489
+    }
   },
   "N사 중간 망치 돈키호테": {
     "persona_key": "n_hammer_donquixote",
@@ -127,26 +186,56 @@
     "variant_by_star": {
       "2": "masked",
       "3": "masked"
+    },
+    "state_scale": {
+      "move": 0.493,
+      "hurt": 0.76,
+      "special_guard": 0.67,
+      "skill_2": 0.83,
+      "skill_3": 0.88
     }
   },
   "W사 3등급 정리 요원 돈키호테": {
     "persona_key": "w_cleaner_donquixote",
     "sinner": "donquixote",
     "unit_id": "w_donquixote",
-    "note": "player unit (existing w_donquixote, CHARGE)"
+    "note": "player unit (existing w_donquixote, CHARGE)",
+    "state_scale": {
+      "move": 0.623,
+      "hurt": 0.795,
+      "guard": 0.761,
+      "skill_2": 0.615,
+      "skill_3": 0.665
+    }
   },
   "라만차랜드 실장 돈키호테": {
     "persona_key": "lamancha_jangsil_donquixote",
     "sinner": "donquixote",
     "unit_id": "monster_lamancha_jangsil_donquixote",
-    "note": "enemy-only elite (BLEED, strongest); Enhanced skill gifs; Clashable counter"
+    "note": "enemy-only elite (BLEED, strongest); Enhanced skill gifs; Clashable counter",
+    "state_scale": {
+      "hurt": 0.74,
+      "guard": 0.744,
+      "skill_1": 1.4,
+      "skill_1_enhanced": 1.0,
+      "skill_2": 1.42,
+      "skill_2_enhanced": 1.0,
+      "skill1_pose": 1.954,
+      "skill2_pose": 0.516
+    }
   },
   "검지 대행자 - 개화 E.G.O 대행 돈키호테": {
     "persona_key": "gumji_proxy_donquixote",
     "sinner": "donquixote",
     "unit_id": "monster_gumji_proxy_donquixote",
     "note": "enemy-only elite (SINKING); plain set lacks Skill_3, default is the Procuration_ set",
-    "default_variant": "procuration"
+    "default_variant": "procuration",
+    "state_scale": {
+      "move": 0.464,
+      "hurt": 0.667,
+      "guard": 0.754,
+      "evade": 0.652
+    }
   },
   "남부 섕크 협회 5과 부장 돈키호테": {
     "persona_key": "south_shank5_donquixote",
@@ -170,7 +259,10 @@
     "persona_key": "couture_renoir_donquixote",
     "sinner": "donquixote",
     "unit_id": "monster_couture_renoir_donquixote",
-    "note": "enemy-only elite (BLEED); plain full set"
+    "note": "enemy-only elite (BLEED); plain full set",
+    "state_scale": {
+      "move": 0.596
+    }
   },
   "중지 작은 아우 돈키호테": {
     "persona_key": "middle_finger_donquixote",
@@ -194,13 +286,27 @@
     "persona_key": "wedge_office_donquixote",
     "sinner": "donquixote",
     "unit_id": "monster_wedge_office_donquixote",
-    "note": "enemy-only normal (POISE); no Skill_3 (falls back to skill_2); Idle_2_Sprite pose"
+    "note": "enemy-only normal (POISE); no Skill_3 (falls back to skill_2); Idle_2_Sprite pose",
+    "state_scale": {
+      "idle2_pose": 0.751,
+      "move": 0.649,
+      "hurt": 0.645,
+      "guard": 0.518,
+      "evade": 0.531,
+      "skill_1": 0.641
+    },
+    "figure_height_px": 226.0
   },
   "흑수 - 미 돈키호테": {
     "persona_key": "heuksu_mi_donquixote",
     "sinner": "donquixote",
     "unit_id": "monster_heuksu_mi_donquixote",
-    "note": "enemy-only normal (RUPTURE, HEUKSU flavour); plain full set"
+    "note": "enemy-only normal (RUPTURE, HEUKSU flavour); plain full set",
+    "state_scale": {
+      "move": 0.634,
+      "hurt": 0.732,
+      "evade": 0.781
+    }
   },
   "N사 중간 망치 로쟈": {
     "persona_key": "n_hammer_rodion",
@@ -216,13 +322,26 @@
     "variant_by_star": {
       "2": "helmet",
       "3": "helmet"
-    }
+    },
+    "state_scale": {
+      "move": 0.646,
+      "guard": 0.646,
+      "evade": 0.762,
+      "skill_1": 0.796
+    },
+    "figure_height_px": 161.9
   },
   "T사 2등급 징수직 직원 로쟈": {
     "persona_key": "t_collector2_rodion",
     "sinner": "rodion",
     "unit_id": "monster_t_collector2_rodion",
-    "note": "enemy-only normal (BLEED)"
+    "note": "enemy-only normal (BLEED)",
+    "state_scale": {
+      "move": 0.625,
+      "guard": 0.769,
+      "skill_1": 1.44,
+      "skill_2": 1.2
+    }
   },
   "거미집 엄지 아비 로쟈": {
     "persona_key": "spider_thumb_rodion",
@@ -240,7 +359,11 @@
     "persona_key": "liu4_rodion",
     "sinner": "rodion",
     "unit_id": "liu_roja",
-    "note": "player unit (existing liu_roja)"
+    "note": "player unit (existing liu_roja)",
+    "state_scale": {
+      "move": 0.76,
+      "guard": 0.733
+    }
   },
   "남부 츠바이 협회 5과 로쟈": {
     "persona_key": "zwei5_rodion",
@@ -276,19 +399,39 @@
     "persona_key": "zebazzi3_rodion",
     "sinner": "rodion",
     "unit_id": "monster_zebazzi3_rodion",
-    "note": "enemy-only normal (BURN)"
+    "note": "enemy-only normal (BURN)",
+    "state_scale": {
+      "move": 0.58,
+      "hurt": 0.776,
+      "evade": 0.793,
+      "skill_3": 0.87
+    }
   },
   "약지 야수파 도슨트 로쟈": {
     "persona_key": "yakji_docent_rodion",
     "sinner": "rodion",
     "unit_id": "monster_yakji_docent_rodion",
-    "note": "enemy-only elite (BLEED); SPLIT PACK z47 + z48 (merged); Masked_ set; Critique gifs; Mask_on"
+    "note": "enemy-only elite (BLEED); SPLIT PACK z47 + z48 (merged); Masked_ set; Critique gifs; Mask_on",
+    "state_scale": {
+      "idle2_pose": 1.671,
+      "move": 0.636,
+      "guard": 0.657,
+      "skill_1": 0.686,
+      "mask_on": 0.793
+    }
   },
   "흑운회 와카슈 로쟈": {
     "persona_key": "wakashu_rodion",
     "sinner": "rodion",
     "unit_id": "monster_wakashu_rodion",
-    "note": "enemy-only normal (BLEED, HEUKSU flavour)"
+    "note": "enemy-only normal (BLEED, HEUKSU flavour)",
+    "state_scale": {
+      "move": 0.632,
+      "hurt": 0.751,
+      "guard": 0.751,
+      "skill_1": 1.5,
+      "skill_2": 1.7
+    }
   },
   "장미스패너 공방 대표 로쟈": {
     "persona_key": "rose_spanner_head_rodion",

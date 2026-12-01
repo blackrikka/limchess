@@ -68,12 +68,18 @@ def main() -> int:
     ap.add_argument("--target", type=float, default=120.0)
     ap.add_argument("--csv", default=None)
     ap.add_argument("--sheet-dir", default=None)
+    ap.add_argument("--only", nargs="+", default=None, help="persona_keys to measure/sheet (default: all)")
+    ap.add_argument("--states", choices=["skills", "all"], default="skills",
+                    help="sheet columns: skill_1..3 only, or move/hurt/guard/evade too")
     args = ap.parse_args()
+    only = set(args.only) if args.only else None
     root = Path(args.root)
     out_rows = []
     failures = []
     per_dir: dict[str, dict] = {}
     for d, meta in persona_dirs(root):
+        if only is not None and meta.get("persona_key") not in only:
+            continue
         ref_stored = float(meta.get("scale_ref_height", 0.0))
         if ref_stored <= 0.0:
             continue
@@ -130,22 +136,32 @@ def main() -> int:
                         "indep_idle_over_anim", "rendered_ref_px", "ok"])
             w.writerows(out_rows)
     if args.sheet_dir:
-        write_sheets(root, Path(args.sheet_dir), args.target)
+        write_sheets(root, Path(args.sheet_dir), args.target, only, args.states)
     return 1 if failures else 0
 
 
-def write_sheets(root: Path, out_dir: Path, target: float) -> None:
+def write_sheets(root: Path, out_dir: Path, target: float, only: set[str] | None = None,
+                 states: str = "skills") -> None:
     """Contact sheets: per plain persona, idle plus skill_1/2/3 at first / middle / last frame,
     every frame drawn at the uniform node scale (target / ref x state_scale) on a shared feet line."""
     items = []
     for d, meta in persona_dirs(root):
         if meta.get("variant") or meta.get("form", 1) != 1 or "idle" not in meta["states"]:
             continue
+        if only is not None and meta["persona_key"] not in only:
+            continue
         items.append((meta["persona_key"], d, meta))
     out_dir.mkdir(parents=True, exist_ok=True)
     cell_w, cell_h = 118, 150
     per_page = 12
-    cols_states = [("idle", 0)] + [(f"{sk}:{pos}", pos_i) for sk in ("skill_1", "skill_2", "skill_3")
+    # states="skills": idle + skill_1/2/3 first/mid/last. states="all": idle + every other state
+    # (single-frame poses show as one column with first == mid == last).
+    skill_states = ("skill_1", "skill_2", "skill_3")
+    if states == "all":
+        extra = [s for s in ("move", "hurt", "guard", "evade", "skill_1", "skill_2", "skill_3")]
+    else:
+        extra = list(skill_states)
+    cols_states = [("idle", 0)] + [(f"{sk}:{pos}", pos_i) for sk in extra
                                     for pos, pos_i in (("first", 0), ("mid", 1), ("last", 2))]
     for page in range(0, len(items), per_page):
         chunk = items[page:page + per_page]

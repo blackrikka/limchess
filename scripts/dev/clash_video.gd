@@ -53,7 +53,11 @@ func _ready() -> void:
 
 func _parse_args() -> void:
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--timeout="):
+		if a.begins_with("--ally="):
+			_ally_id = a.substr(7)
+		elif a.begins_with("--enemy="):
+			_enemy_id = a.substr(8)
+		elif a.begins_with("--timeout="):
 			_timeout = maxf(10.0, a.substr(10).to_float())
 		elif a.begins_with("--seed="):
 			_seed = a.substr(7).to_int()
@@ -120,8 +124,8 @@ func _next_phase() -> void:
 	add_child(_board)
 	match String(spec["kind"]):
 		"duel":
-			_board.start([_entry("liu_gregor", 1, Vector2i(2, 1))],
-					[_entry("monster_g_chief_gregor", 1, Vector2i(5, 1))], {})
+			_board.start([_entry(_ally_id, 1, Vector2i(2, 1))],
+					[_entry(_enemy_id, 1, Vector2i(5, 1))], {})
 		"heavy":
 			_board.start([_entry("gregor_priest", 2, Vector2i(2, 1))],
 					[_entry("edgar_heir_gregor", 1, Vector2i(5, 1))], {})
@@ -139,6 +143,11 @@ func _next_phase() -> void:
 			], {})
 	_board.speed_scale = 1.0
 	print("PHASE %d start t=%.2f %s" % [_phase + 1, Time.get_ticks_msec() / 1000.0, String(spec["en"])])
+
+
+## --ally=<unit_id> / --enemy=<unit_id>: the duel phase uses these units (default: the original pair).
+var _ally_id := "liu_gregor"
+var _enemy_id := "monster_g_chief_gregor"
 
 
 func _entry(uid: String, star: int, c: Vector2i) -> Dictionary:
