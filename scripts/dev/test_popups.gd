@@ -157,3 +157,30 @@ func _run() -> void:
 	_check(free_ok, "호환 popup: 유닛이 없으면 고정 위치 팝업")
 	_free_all(b, units)
 
+	# 10) 3배속(speed_scale >= 2): 레인 14, 유닛당 상한 4, 수명 ×0.75. 1x 값은 위 검사들이 이미 고정한다.
+	pair = _make_board()
+	b = pair[0]
+	units = pair[1]
+	u0 = units[0]
+	b.speed_scale = 3.0
+	_check(is_equal_approx(b._popup_lane(), BattleBoard.POPUP_LANE_FAST), "3x: 레인 간격 %.0f" % BattleBoard.POPUP_LANE_FAST)
+	_check(b._popup_cap() == BattleBoard.POPUP_CAP_FAST, "3x: 유닛당 상한 %d" % BattleBoard.POPUP_CAP_FAST)
+	_check(is_equal_approx(b._popup_life(), BattleBoard.POPUP_LIFE_FAST), "3x: 수명 %.2f" % BattleBoard.POPUP_LIFE_FAST)
+	for i in range(6):
+		b.popup_unit(u0, anchor, "e%d" % i, -1, DMG)
+	b._update_popups(0.0)
+	group = []
+	for p in b._popups:
+		if p["unit"] == u0:
+			group.append(p)
+	_check(group.size() == 6, "3x: 6개 생성 (got %d)" % group.size())
+	var capped := 0
+	for p in group:
+		if float(p["end"]) < BattleBoard.POPUP_LIFE_FAST - 0.001 and float(p["end"]) <= float(p["age"]) + 0.2 + 0.001:
+			capped += 1
+	_check(capped == 2, "3x: 5·6번째(오래된 쪽) 2개만 빨리 사라짐 (got %d)" % capped)
+	_check(is_equal_approx(float(group[group.size() - 1]["end"]), BattleBoard.POPUP_LIFE_FAST), "3x: 새 팝업 수명 %.2f" % BattleBoard.POPUP_LIFE_FAST)
+	b._update_popups(BattleBoard.POPUP_LIFE_FAST + 0.01)
+	_check(b._popups.is_empty(), "3x: 수명 %.2f초 뒤 모두 소멸" % BattleBoard.POPUP_LIFE_FAST)
+	_free_all(b, units)
+

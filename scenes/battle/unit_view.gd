@@ -362,8 +362,10 @@ func _sync_skin(delta: float) -> void:
 func _clash_recoil() -> void:
 	if view == null:
 		return
-	if not view.play_once(&"counter", UnitSprite.COUNTER_TIME):
-		view.play_once(&"hurt", UnitSprite.HURT_TIME)
+	# counter는 원본이 있을 때만(스킬 gif로 대체하지 않는다). 없으면 hurt를 짧게 보여 준다.
+	if SpriteLibrary.has_real_state(skin_id, "counter", star) and view.play_once(&"counter", UnitSprite.COUNTER_TIME):
+		return
+	view.play_once(&"hurt", UnitSprite.HURT_TIME)
 
 
 # ---------- 위치 ----------
