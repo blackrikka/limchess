@@ -12,14 +12,25 @@
 
 ```bash
 # zip 파일들 또는 zip이 든 폴더(예: 업로드 폴더). 폴더는 바로 아래 *.zip만 읽는다.
-python3 -I tools/ingest_uploads.py /root/.claude/uploads/<세션>/  --contact-sheets <시트 폴더>
-python3 -I tools/ingest_uploads.py ~/Downloads/pack1.zip ~/Downloads/pack2.zip
-python3 -I tools/ingest_uploads.py <폴더> --dry-run      # 풀고 persona 목록만 보여 줌 (assets는 안 씀)
+python3 -I tools/ingest_uploads.py /root/.claude/uploads/<세션>/ --contact-sheets <시트 폴더>
+python3 -I tools/ingest_uploads.py <폴더> --dry-run      # zip 해시만 보고 무엇을 들일지 보여 줌 (쓰기 없음)
+python3 -I tools/ingest_uploads.py <폴더> --store-only   # 저장소에만 넣고 매핑/임포트는 나중에
 ```
 
-- zip마다 **새 빈 임시 폴더**에 안전하게 풉니다 (절대 경로·`..`·심볼릭 링크는 중단). 압축 안의 아무것도 실행하지 않습니다.
-- 그 다음 `import_sprites.py`를 실행하고, 발견한 persona의 `persona_key`, `unit_id`, 맵에 없는 persona(`unit_id null`)를 출력합니다.
-- 맵에 없는 persona가 나오면 아래 "새 persona 추가" 절차를 따르세요. 같은 명령을 다시 돌리면 `skins.json`이 갱신됩니다.
+한 번의 실행이 네 단계를 차례로 처리합니다 (다시 돌려도 바뀐 것만 처리합니다):
+
+1. **저장 (store)**: zip의 sha256을 `assets/sprite_parts/_manifest.json`과 비교해 새 zip만 풀어서 `assets/sprite_parts/<zip 이름>/`에 persona 폴더를 저장합니다. 매니페스트가 없던 기존 항목은 현재 해시로 등록합니다 (bootstrap).
+2. **매핑 (map)**: `tools/gen_persona_rows.py --map-only`가 맵에 없는 persona 폴더마다 `tools/persona_map.json` 항목을 만듭니다 (`persona_key`, `sinner`, `unit_id`, `note`).
+3. **임포트 (import)**: 방금 저장되었거나 아직 임포트되지 않은 zip의 persona만 `import_sprites.py --only <키>`로 20개씩 나눠 임포트합니다. 성공하면 매니페스트의 `imported`를 true로 표시합니다.
+4. **행 (rows)**: `tools/gen_persona_rows.py`가 맵에 있지만 `resources/data/persona_units.gd`의 `ROWS`에 없는 persona에 행을 추가합니다. 적 코인 수는 임포트된 `meta.json`의 프레임 수에서 계산합니다.
+
+- 풀 때 zip마다 **새 빈 임시 폴더**에 안전하게 풉니다 (절대 경로·`..`·심볼릭 링크는 중단). 압축 안의 아무것도 실행하지 않습니다.
+- 여러 zip에 나뉜 같은 이름의 persona 폴더는 임포트 때 병합됩니다 (`import_sprites.py`의 merge).
+- 실행이 끝나면 실패한 persona를 `failures:`로 출력합니다. 같은 명령을 다시 돌리면 실패한 zip만 다시 시도합니다.
+- 맵 규칙 (`gen_persona_rows.py` 상단 주석 참고): 키는 `<조직 슬러그>_<죄수 슬러그>[_<n>]`, 플레이어는 `PLAYER` 표에 명시, 엘리트 판정은 이름 단어 또는 스프라이트 20개 이상, 키워드는 `ORG_KW` -> `DEFAULT_KW`, 스킬 이름은 템플릿(`<태그> 베기` 등)입니다. 템플릿 이름은 필요하면 `resources/data/persona_units.gd`에서 직접 고치세요.
+- 맵에 없는 단어는 키에서 빠지고 `note: unknown words skipped`로 출력됩니다. `ORG` 표에 단어를 추가하고 다시 돌리면 됩니다 (키가 바뀌려면 맵 항목을 지우고 다시 돌려야 합니다).
+
+현재 매핑 표(요약)는 `python3 -I tools/gen_persona_rows.py --table`로 출력합니다.
 
 ## 새 배치 임포트 방법
 
