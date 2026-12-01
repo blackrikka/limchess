@@ -30,7 +30,7 @@ python3 -I tools/ingest_uploads.py <폴더> --store-only   # 저장소에만 넣
 - 맵 규칙 (`gen_persona_rows.py` 상단 주석 참고): 키는 `<조직 슬러그>_<죄수 슬러그>[_<n>]`, 플레이어는 `PLAYER` 표에 명시, 엘리트 판정은 이름 단어 또는 스프라이트 20개 이상, 키워드는 `ORG_KW` -> `DEFAULT_KW`, 스킬 이름은 템플릿(`<태그> 베기` 등)입니다. 템플릿 이름은 필요하면 `resources/data/persona_units.gd`에서 직접 고치세요.
 - 맵에 없는 단어는 키에서 빠지고 `note: unknown words skipped`로 출력됩니다. `ORG` 표에 단어를 추가하고 다시 돌리면 됩니다 (키가 바뀌려면 맵 항목을 지우고 다시 돌려야 합니다).
 
-현재 매핑 표(요약)는 `python3 -I tools/gen_persona_rows.py --table`로 출력합니다.
+현재 매핑 표는 아래 `현재 매핑` 절에 있으며 `python3 -I tools/gen_persona_rows.py --table`로 다시 출력할 수 있습니다.
 
 ## 새 배치 임포트 방법
 
@@ -116,61 +116,192 @@ python3 -I tools/import_sprites.py --src <폴더> --contact-sheets <시트 저�
 
 `skins.json`은 `{ "unit_id": "persona_key" }` 형태이며, `unit_id`가 있는 항목으로만 만들어집니다.
 
-## 현재 매핑 (persona 49종: 그레고르 17 + 돈키호테 16 + 로쟈 16)
+## 현재 매핑 (persona 180종: 플레이어 15 + 적 전용 165 (일반 113 / 엘리트 52))
 
-`tools/persona_map.json`이 기준이고, 역할·스탯·스킬은 `resources/data/persona_units.gd`가 기준입니다. 플레이어 9종(그레고르 5, 돈키호테 2, 로쟈 2) + 적 전용 40종(일반 22 / 엘리트 18). 여러 팩에 나뉜 persona(`라만차랜드 공주 로쟈`: z41+z42, `약지 야수파 도슨트 로쟈`: z47+z48)는 한 행으로 병합됩니다.
+`tools/persona_map.json`이 기준이고, 역할·스탯·스킬은 `resources/data/persona_units.gd`가 기준입니다. 여러 팩에 나뉜 persona(`라만차랜드 공주 로쟈`: z41+z42, `약지 야수파 도슨트 로쟈`: z47+z48)는 한 행으로 병합됩니다. 아래 표는 `python3 -I tools/gen_persona_rows.py --table`로 생성했습니다 (변형·폼 폴더는 표에 없고 같은 persona_key로 묶입니다).
 
-| 폴더 이름 | persona_key | unit_id | 구분 | 변형 | 메모 |
-|---|---|---|---|---|---|
-| 에드가 가문 승계자 그레고르 | `edgar_heir_gregor` | `edgar_heir_gregor` | 플레이어 |  | player unit (WUTHERING 4-cost, SINKING, range 2) |
-| 라만차랜드 신부 그레고르 | `lamancha_priest_gregor` | `gregor_priest` | 플레이어 |  | player unit (existing); 3 forms: I (no prefix), II_ (star 2), III_ (star 3) |
-| 라만차랜드 공주 로쟈 | `lamancha_princess_rodion` | `roja_princess` | 플레이어 |  | player unit (existing roja_princess); SPLIT PACK z41 + z42 (merged by the importer); 3 forms |
-| LCB 수감자 돈키호테 | `lcb_donquixote` | `lcb_donquixote` | 플레이어 |  | player unit (existing lcb_donquixote, BLEED); pack has AF_2025 duplicates and Old_Idle_Sprite (ignored) |
-| LCB 수감자 그레고르 | `lcb_gregor` | `lcb_gregor` | 플레이어 |  | player unit (LCB 1-cost, RUPTURE) |
-| 남부 리우 협회 4과 부장 로쟈 | `liu4_rodion` | `liu_roja` | 플레이어 |  | player unit (existing liu_roja) |
-| 남부 리우 협회 6과 그레고르 | `liu6_gregor` | `liu_gregor` | 플레이어 |  | player unit (existing) |
-| W사 3등급 정리 요원 돈키호테 | `w_cleaner_donquixote` | `w_donquixote` | 플레이어 |  | player unit (existing w_donquixote, CHARGE) |
-| 남부 츠바이 협회 4과 그레고르 | `zwei4_gregor` | `zwei_gregor` | 플레이어 |  | player unit (ZWEI 3-cost, TREMOR) |
-| 오트쿠튀르 수선실 로쟈 | `couture_repair_rodion` | `monster_couture_repair_rodion` | 적 전용 일반 |  | enemy-only normal (POISE) |
-| 남부 디에치 협회 4과 로쟈 | `dh4_rodion` | `monster_dh4_rodion` | 적 전용 일반 |  | enemy-only normal (SINKING) |
-| 동부 섕크 협회 3과 돈키호테 | `east_shank3_donquixote` | `monster_east_shank3_donquixote` | 적 전용 일반 |  | enemy-only normal (SINKING) |
-| 불주먹 사무소 생존자 그레고르 | `firefist_survivor_gregor` | `monster_firefist_survivor_gregor` | 적 전용 일반 |  | enemy-only normal (BURN); has Skill3_Sprite pose |
-| G사 일등대리 그레고르 | `g_chief_gregor` | `monster_g_chief_gregor` | 적 전용 일반 |  | enemy-only normal |
-| 검계 살수 돈키호테 | `gumgye_salsu_donquixote` | `monster_gumgye_salsu_donquixote` | 적 전용 일반 |  | enemy-only normal (POISE); z18 pack |
-| 흑수 - 미 돈키호테 | `heuksu_mi_donquixote` | `monster_heuksu_mi_donquixote` | 적 전용 일반 |  | enemy-only normal (RUPTURE, HEUKSU flavour); plain full set |
-| 흑수 - 사 로쟈 | `heuksu_sa_rodion` | `monster_heuksu_sa_rodion` | 적 전용 일반 |  | enemy-only normal (BLEED, HEUKSU flavour) |
-| 흑운회 부조장 그레고르 | `heukunhoe_vice_gregor` | `monster_heukunhoe_vice_gregor` | 적 전용 일반 |  | enemy-only normal; folder was announced as 흑흑운회 부조장; actual name 흑운회 부조장 그레고르 |
-| LCCB 대리 로쟈 | `lccb_deputy_rodion` | `monster_lccb_deputy_rodion` | 적 전용 일반 |  | enemy-only normal (RUPTURE); no Evade sprite |
-| 중지 작은 아우 돈키호테 | `middle_finger_donquixote` | `monster_middle_finger_donquixote` | 적 전용 일반 |  | enemy-only normal (BURN); plain full set |
-| N사 중간 망치 돈키호테 | `n_hammer_donquixote` | `monster_n_hammer_donquixote` | 적 전용 일반 |  | enemy-only normal (TREMOR); skill files Skill1.gif (no underscore); no Evade sprite |
-| N사 중간 망치 로쟈 | `n_hammer_rodion` | `monster_n_hammer_rodion` | 적 전용 일반 |  | enemy-only normal (TREMOR); no Evade sprite |
-| 장미스패너 공방 해결사 그레고르 | `rose_spanner_fixer_gregor` | `monster_rose_spanner_fixer_gregor` | 적 전용 일반 |  | enemy-only normal; no Evade sprite |
-| 료.고.파. 조수 그레고르 | `ryogopa_assistant_gregor` | `monster_ryogopa_assistant_gregor` | 적 전용 일반 |  | enemy-only normal |
-| T사 2등급 징수직 직원 로쟈 | `t_collector2_rodion` | `monster_t_collector2_rodion` | 적 전용 일반 |  | enemy-only normal (BLEED) |
-| T사 3등급 징수직 직원 돈키호테 | `t_collector_donquixote` | `monster_t_collector_donquixote` | 적 전용 일반 | 별 2성 이상 masked | enemy-only normal (CHARGE); Masked_ set used at star 2+; Special_Guard gif |
-| 오트쿠튀르 르루주 B2F 타래둥지 그레고르 | `tarae_nest_b2f_gregor` | `monster_tarae_nest_b2f_gregor` | 적 전용 일반 |  | enemy-only normal; no Skill_*.gif; no Evade skill |
-| 쌍갈고리 해적단 부선장 그레고르 | `twin_hook_pirate_vice_gregor` | `monster_twin_hook_pirate_vice_gregor` | 적 전용 일반 |  | enemy-only normal (BLEED) |
-| 흑운회 와카슈 로쟈 | `wakashu_rodion` | `monster_wakashu_rodion` | 적 전용 일반 |  | enemy-only normal (BLEED, HEUKSU flavour) |
-| 쐐기 사무소 해결사 돈키호테 | `wedge_office_donquixote` | `monster_wedge_office_donquixote` | 적 전용 일반 |  | enemy-only normal (POISE); no Skill_3 (falls back to skill_2); Idle_2_Sprite pose |
-| 북부 제뱌찌 협회 3과 로쟈 | `zebazzi3_rodion` | `monster_zebazzi3_rodion` | 적 전용 일반 |  | enemy-only normal (BURN) |
-| 오트쿠튀르 르누아르 브랜드 매니저 돈키호테 | `couture_renoir_donquixote` | `monster_couture_renoir_donquixote` | 적 전용 엘리트 |  | enemy-only elite (BLEED); plain full set |
-| 새벽 사무소 대표 그레고르 | `dawn_office_head_gregor` | `monster_dawn_office_head_gregor` | 적 전용 엘리트 |  | enemy-only elite (RUPTURE); has Counter.gif |
-| 검지 대행자 - 개화 E.G.O 대행 돈키호테 | `gumji_proxy_donquixote` | `monster_gumji_proxy_donquixote` | 적 전용 엘리트 | 기본 변형 procuration | enemy-only elite (SINKING); plain set lacks Skill_3, default is the Procuration_ set |
-| 흑수 - 사 그레고르 | `heuksu_sa_gregor` | `monster_heuksu_sa_gregor` | 적 전용 엘리트 |  | enemy-only elite (BLEED); pack folder name has " - " |
-| 라만차랜드 실장 돈키호테 | `lamancha_jangsil_donquixote` | `monster_lamancha_jangsil_donquixote` | 적 전용 엘리트 |  | enemy-only elite (BLEED, strongest); Enhanced skill gifs; Clashable counter |
-| LCE E.G.O AEDD 그레고르 | `lce_ego_aedd_gregor` | `monster_lce_ego_aedd_gregor` | 적 전용 엘리트 |  | enemy-only elite (BURN) |
-| 로보토미 E.G.O 램프 그레고르 | `lobotomy_lamp_ego_gregor` | `monster_lobotomy_lamp_ego_gregor` | 적 전용 엘리트 |  | enemy-only elite (TREMOR) |
-| 로보토미 E.G.O 초롱 돈키호테 | `lobotomy_lantern_donquixote` | `monster_lobotomy_lantern_donquixote` | 적 전용 엘리트 |  | enemy-only elite (TREMOR); plain full set |
-| 로보토미 E.G.O 사랑과 증오의 이름으로 돈키호테 | `lobotomy_love_hate_donquixote` | `monster_lobotomy_love_hate_donquixote` | 적 전용 엘리트 |  | enemy-only elite (RUPTURE, strongest); Skill_3-2 part; Reversed_ alternate set |
-| 로보토미 E.G.O 눈물로 벼려낸 검 로쟈 | `lobotomy_tears_sword_rodion` | `monster_lobotomy_tears_sword_rodion` | 적 전용 엘리트 |  | enemy-only elite (RUPTURE); despair variant = alternate idle only (Idle_Animation_Despair / Idle_Sprite_Despair) |
-| 밤의 송곳 카피타노 그레고르 | `night_awl_capitano_gregor` | `monster_night_awl_capitano_gregor` | 적 전용 엘리트 |  | enemy-only elite (CHARGE) |
-| R사 제 4무리 순록팀 로쟈 | `reindeer4_rodion` | `monster_reindeer4_rodion` | 적 전용 엘리트 | 별 2성 이상 helmet | enemy-only elite (CHARGE); Helmet_ set at star 2+ |
-| 장미스패너 공방 대표 로쟈 | `rose_spanner_head_rodion` | `monster_rose_spanner_head_rodion` | 적 전용 엘리트 |  | enemy-only elite (CHARGE); no Evade sprite |
-| 남부 섕크 협회 5과 부장 돈키호테 | `south_shank5_donquixote` | `monster_south_shank5_donquixote` | 적 전용 엘리트 |  | enemy-only elite (RUPTURE) |
-| 남부 시 협회 5과 부장 돈키호테 | `south_si5_donquixote` | `monster_south_si5_donquixote` | 적 전용 엘리트 |  | enemy-only elite (BURN) |
-| 거미집 엄지 아비 로쟈 | `spider_thumb_rodion` | `monster_spider_thumb_rodion` | 적 전용 엘리트 |  | enemy-only elite (SINKING); every file has the same long English prefix (stripped by the importer) |
-| 약지 야수파 도슨트 로쟈 | `yakji_docent_rodion` | `monster_yakji_docent_rodion` | 적 전용 엘리트 |  | enemy-only elite (BLEED); SPLIT PACK z47 + z48 (merged); Masked_ set; Critique gifs; Mask_on |
-| 남부 츠바이 협회 5과 로쟈 | `zwei5_rodion` | `monster_zwei5_rodion` | 적 전용 엘리트 |  | enemy-only elite (TREMOR) |
+| 폴더 이름 | persona_key | unit_id | 구분 | 메모 |
+|---|---|---|---|---|
+| LCB 수감자 그레고르 | `lcb_gregor` | `lcb_gregor` | 플레이어 | player unit (LCB 1-cost, RUPTURE) |
+| LCE E.G.O AEDD 그레고르 | `lce_ego_aedd_gregor` | `monster_lce_ego_aedd_gregor` | 적 전용 엘리트 | enemy-only elite (BURN) |
+| G사 일등대리 그레고르 | `g_chief_gregor` | `monster_g_chief_gregor` | 적 전용 일반 | enemy-only normal |
+| 남부 츠바이 협회 4과 그레고르 | `zwei4_gregor` | `zwei_gregor` | 플레이어 | player unit (ZWEI 3-cost, TREMOR) |
+| 남부 리우 협회 6과 그레고르 | `liu6_gregor` | `liu_gregor` | 플레이어 | player unit (existing) |
+| 라만차랜드 신부 그레고르 | `lamancha_priest_gregor` | `gregor_priest` | 플레이어 | player unit (existing); 3 forms: I (no prefix), II_ (star 2), III_ (star 3) |
+| 료.고.파. 조수 그레고르 | `ryogopa_assistant_gregor` | `monster_ryogopa_assistant_gregor` | 적 전용 일반 | enemy-only normal |
+| 밤의 송곳 카피타노 그레고르 | `night_awl_capitano_gregor` | `monster_night_awl_capitano_gregor` | 적 전용 엘리트 | enemy-only elite (CHARGE) |
+| 불주먹 사무소 생존자 그레고르 | `firefist_survivor_gregor` | `monster_firefist_survivor_gregor` | 적 전용 일반 | enemy-only normal (BURN); has Skill3_Sprite pose |
+| 로보토미 E.G.O 램프 그레고르 | `lobotomy_lamp_ego_gregor` | `monster_lobotomy_lamp_ego_gregor` | 적 전용 엘리트 | enemy-only elite (TREMOR) |
+| 오트쿠튀르 르루주 B2F 타래둥지 그레고르 | `tarae_nest_b2f_gregor` | `monster_tarae_nest_b2f_gregor` | 적 전용 일반 | enemy-only normal; no Skill_*.gif; no Evade skill |
+| 장미스패너 공방 해결사 그레고르 | `rose_spanner_fixer_gregor` | `monster_rose_spanner_fixer_gregor` | 적 전용 일반 | enemy-only normal; no Evade sprite |
+| 새벽 사무소 대표 그레고르 | `dawn_office_head_gregor` | `monster_dawn_office_head_gregor` | 적 전용 엘리트 | enemy-only elite (RUPTURE); has Counter.gif |
+| 쌍갈고리 해적단 부선장 그레고르 | `twin_hook_pirate_vice_gregor` | `monster_twin_hook_pirate_vice_gregor` | 적 전용 일반 | enemy-only normal (BLEED) |
+| 에드가 가문 승계자 그레고르 | `edgar_heir_gregor` | `edgar_heir_gregor` | 플레이어 | player unit (WUTHERING 4-cost, SINKING, range 2) |
+| 흑수 - 사 그레고르 | `heuksu_sa_gregor` | `monster_heuksu_sa_gregor` | 적 전용 엘리트 | enemy-only elite (BLEED); pack folder name has " - " |
+| 흑운회 부조장 그레고르 | `heukunhoe_vice_gregor` | `monster_heukunhoe_vice_gregor` | 적 전용 일반 | enemy-only normal; folder was announced as 흑흑운회 부조장; actual name 흑운회 부조장 그레고르 |
+| 검계 살수 돈키호테 | `gumgye_salsu_donquixote` | `monster_gumgye_salsu_donquixote` | 적 전용 일반 | enemy-only normal (POISE); z18 pack |
+| LCB 수감자 돈키호테 | `lcb_donquixote` | `lcb_donquixote` | 플레이어 | player unit (existing lcb_donquixote, BLEED); pack has AF_2025 duplicates and Old_Idle_Sprite (ignored) |
+| N사 중간 망치 돈키호테 | `n_hammer_donquixote` | `monster_n_hammer_donquixote` | 적 전용 일반 | enemy-only normal (TREMOR); skill files Skill1.gif (no underscore); no Evade sprite |
+| T사 3등급 징수직 직원 돈키호테 | `t_collector_donquixote` | `monster_t_collector_donquixote` | 적 전용 일반 | enemy-only normal (CHARGE); Masked_ set used at star 2+; Special_Guard gif |
+| W사 3등급 정리 요원 돈키호테 | `w_cleaner_donquixote` | `w_donquixote` | 플레이어 | player unit (existing w_donquixote, CHARGE) |
+| 라만차랜드 실장 돈키호테 | `lamancha_jangsil_donquixote` | `monster_lamancha_jangsil_donquixote` | 적 전용 엘리트 | enemy-only elite (BLEED, strongest); Enhanced skill gifs; Clashable counter |
+| 검지 대행자 - 개화 E.G.O 대행 돈키호테 | `gumji_proxy_donquixote` | `monster_gumji_proxy_donquixote` | 적 전용 엘리트 | enemy-only elite (SINKING); plain set lacks Skill_3, default is the Procuration_ set |
+| 남부 섕크 협회 5과 부장 돈키호테 | `south_shank5_donquixote` | `monster_south_shank5_donquixote` | 적 전용 엘리트 | enemy-only elite (RUPTURE) |
+| 남부 시 협회 5과 부장 돈키호테 | `south_si5_donquixote` | `monster_south_si5_donquixote` | 적 전용 엘리트 | enemy-only elite (BURN) |
+| 동부 섕크 협회 3과 돈키호테 | `east_shank3_donquixote` | `monster_east_shank3_donquixote` | 적 전용 일반 | enemy-only normal (SINKING) |
+| 오트쿠튀르 르누아르 브랜드 매니저 돈키호테 | `couture_renoir_donquixote` | `monster_couture_renoir_donquixote` | 적 전용 엘리트 | enemy-only elite (BLEED); plain full set |
+| 중지 작은 아우 돈키호테 | `middle_finger_donquixote` | `monster_middle_finger_donquixote` | 적 전용 일반 | enemy-only normal (BURN); plain full set |
+| 로보토미 E.G.O 사랑과 증오의 이름으로 돈키호테 | `lobotomy_love_hate_donquixote` | `monster_lobotomy_love_hate_donquixote` | 적 전용 엘리트 | enemy-only elite (RUPTURE, strongest); Skill_3-2 part; Reversed_ alternate set |
+| 로보토미 E.G.O 초롱 돈키호테 | `lobotomy_lantern_donquixote` | `monster_lobotomy_lantern_donquixote` | 적 전용 엘리트 | enemy-only elite (TREMOR); plain full set |
+| 쐐기 사무소 해결사 돈키호테 | `wedge_office_donquixote` | `monster_wedge_office_donquixote` | 적 전용 일반 | enemy-only normal (POISE); no Skill_3 (falls back to skill_2); Idle_2_Sprite pose |
+| 흑수 - 미 돈키호테 | `heuksu_mi_donquixote` | `monster_heuksu_mi_donquixote` | 적 전용 일반 | enemy-only normal (RUPTURE, HEUKSU flavour); plain full set |
+| N사 중간 망치 로쟈 | `n_hammer_rodion` | `monster_n_hammer_rodion` | 적 전용 일반 | enemy-only normal (TREMOR); no Evade sprite |
+| R사 제 4무리 순록팀 로쟈 | `reindeer4_rodion` | `monster_reindeer4_rodion` | 적 전용 엘리트 | enemy-only elite (CHARGE); Helmet_ set at star 2+ |
+| T사 2등급 징수직 직원 로쟈 | `t_collector2_rodion` | `monster_t_collector2_rodion` | 적 전용 일반 | enemy-only normal (BLEED) |
+| 거미집 엄지 아비 로쟈 | `spider_thumb_rodion` | `monster_spider_thumb_rodion` | 적 전용 엘리트 | enemy-only elite (SINKING); every file has the same long English prefix (stripped by the importer) |
+| LCCB 대리 로쟈 | `lccb_deputy_rodion` | `monster_lccb_deputy_rodion` | 적 전용 일반 | enemy-only normal (RUPTURE); no Evade sprite |
+| 남부 리우 협회 4과 부장 로쟈 | `liu4_rodion` | `liu_roja` | 플레이어 | player unit (existing liu_roja) |
+| 남부 츠바이 협회 5과 로쟈 | `zwei5_rodion` | `monster_zwei5_rodion` | 적 전용 엘리트 | enemy-only elite (TREMOR) |
+| 라만차랜드 공주 로쟈 | `lamancha_princess_rodion` | `roja_princess` | 플레이어 | player unit (existing roja_princess); SPLIT PACK z41 + z42 (merged by the importer); 3 forms |
+| 남부 디에치 협회 4과 로쟈 | `dh4_rodion` | `monster_dh4_rodion` | 적 전용 일반 | enemy-only normal (SINKING) |
+| 오트쿠튀르 수선실 로쟈 | `couture_repair_rodion` | `monster_couture_repair_rodion` | 적 전용 일반 | enemy-only normal (POISE) |
+| 로보토미 E.G.O 눈물로 벼려낸 검 로쟈 | `lobotomy_tears_sword_rodion` | `monster_lobotomy_tears_sword_rodion` | 적 전용 엘리트 | enemy-only elite (RUPTURE); despair variant = alternate idle only (Idle_Animation_Despair / Idle_Sprite_Despair) |
+| 북부 제뱌찌 협회 3과 로쟈 | `zebazzi3_rodion` | `monster_zebazzi3_rodion` | 적 전용 일반 | enemy-only normal (BURN) |
+| 약지 야수파 도슨트 로쟈 | `yakji_docent_rodion` | `monster_yakji_docent_rodion` | 적 전용 엘리트 | enemy-only elite (BLEED); SPLIT PACK z47 + z48 (merged); Masked_ set; Critique gifs; Mask_on |
+| 흑운회 와카슈 로쟈 | `wakashu_rodion` | `monster_wakashu_rodion` | 적 전용 일반 | enemy-only normal (BLEED, HEUKSU flavour) |
+| 장미스패너 공방 대표 로쟈 | `rose_spanner_head_rodion` | `monster_rose_spanner_head_rodion` | 적 전용 엘리트 | enemy-only elite (CHARGE); no Evade sprite |
+| 흑수 - 사 로쟈 | `heuksu_sa_rodion` | `monster_heuksu_sa_rodion` | 적 전용 일반 | enemy-only normal (BLEED, HEUKSU flavour) |
+| LCB 수감자 료슈 | `lcb_ryoshu` | `monster_lcb_ryoshu` | 적 전용 일반 | enemy-only normal (SINKING); pack has AF_2025 and C9_ duplicates (ignored) |
+| N사 E.G.O 경멸, 경외 료슈 | `n_ego_ryoshu` | `monster_n_ego_ryoshu` | 적 전용 엘리트 | enemy-only elite (POISE); Gaze_ variant set (no skills, plain skills used) |
+| LCCB 대리 료슈 | `lccb_deputy_ryoshu` | `monster_lccb_deputy_ryoshu` | 적 전용 일반 | enemy-only normal (CHARGE) |
+| 20구 유로지비 료슈 | `district20_eurojibi_ryoshu` | `monster_district20_eurojibi_ryoshu` | 적 전용 일반 | enemy-only normal (BLEED) |
+| 로보토미 E.G.O 잔향 · 외로움 료슈 | `lobotomy_loneliness_ego_ryoshu` | `monster_lobotomy_loneliness_ego_ryoshu` | 적 전용 엘리트 | enemy-only elite (TREMOR); has Skill_1_-_2 gif (ignored) |
+| 남부 세븐 협회 6과 료슈 | `south_seven6_ryoshu` | `monster_south_seven6_ryoshu` | 적 전용 일반 | enemy-only normal (BURN) |
+| 거미집의 검 료슈 | `spider_sword_ryoshu` | `monster_spider_sword_ryoshu` | 적 전용 일반 | enemy-only normal (BLEED); Skill_2_-_2 gif (ignored) |
+| W사 3등급 정리 요원 료슈 | `w_cleaner_ryoshu` | `w_ryoshu` | 플레이어 | player unit (existing w_ryoshu, CHARGE) |
+| 남부 리우 협회 4과 료슈 | `liu4_ryoshu` | `monster_liu4_ryoshu` | 적 전용 일반 | enemy-only normal (BURN) |
+| 에드가 가문 치프 버틀러 료슈 | `edgar_butler_ryoshu` | `monster_edgar_butler_ryoshu` | 적 전용 엘리트 | enemy-only elite (SINKING) |
+| 오트쿠튀르 르누아르 신발관 료슈 | `couture_renoir_shoe_ryoshu` | `monster_couture_renoir_shoe_ryoshu` | 적 전용 일반 | enemy-only normal (POISE) |
+| 로보토미 E.G.O 적안 · 참회 료슈 | `lobotomy_red_eyes_ego_ryoshu` | `monster_lobotomy_red_eyes_ego_ryoshu` | 적 전용 엘리트 | enemy-only elite (RUPTURE); Alert_ and Devouring_ variant sets (long E.G.O prefixed names) |
+| 료.고.파. 주방장 료슈 | `ryogopa_chef_ryoshu` | `monster_ryogopa_chef_ryoshu` | 적 전용 일반 | enemy-only normal (POISE); no Evade gif |
+| 흑수 - 묘 료슈 | `heuksu_mao_ryoshu` | `monster_heuksu_mao_ryoshu` | 적 전용 일반 | enemy-only normal (RUPTURE, HEUKSU flavour); Heishou_Pack Counter file ignored |
+| 흑운회 와카슈 료슈 | `heukunhoe_wakashu_ryoshu` | `monster_heukunhoe_wakashu_ryoshu` | 적 전용 일반 | enemy-only normal (BLEED, HEUKSU flavour) |
+| 홍원 방랑무사 료슈 | `hongwon_wanderer_ryoshu` | `monster_hongwon_wanderer_ryoshu` | 적 전용 일반 | enemy-only normal (RUPTURE, HONGWON flavour) |
+| R사 제 4무리 코뿔소팀 뫼르소 | `r4_rhino_meursault` | `monster_r4_rhino_meursault` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| N사 큰 망치 뫼르소 | `n_big_hammer_meursault` | `monster_n_big_hammer_meursault` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| W사 2등급 정리 요원 뫼르소 | `w2_meursault` | `monster_w2_meursault` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| LCB 수감자 뫼르소 | `lcb_meursault` | `lcb_meursault` | 플레이어 | player unit (explicit mapping, generated) |
+| 라만차랜드 왕자 뫼르소 | `lamancha_prince_meursault` | `monster_lamancha_prince_meursault` | 적 전용 엘리트 | enemy-only elite (BLEED); generated by gen_persona_rows.py |
+| 동부 엄지 카포 IIII 뫼르소 | `east_thumb_capo_meursault` | `monster_east_thumb_capo_meursault` | 적 전용 엘리트 | enemy-only elite (BURN); generated by gen_persona_rows.py |
+| LCB 수감자 이스마엘 | `lcb_ishmael` | `monster_lcb_ishmael` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| LCD 현장추리팀 이스마엘 | `lcd_detective_ishmael` | `monster_lcd_detective_ishmael` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| LCCB 대리 이스마엘 | `lccb_deputy_ishmael` | `monster_lccb_deputy_ishmael` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| R사 제 4무리 순록팀 이스마엘 | `r4_reindeer_ishmael` | `monster_r4_reindeer_ishmael` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| 오트쿠튀르 르루주 부티크 이스마엘 | `couture_rouge_boutique_ishmael` | `monster_couture_rouge_boutique_ishmael` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| 피쿼드호 선장 이스마엘 | `pequod_captain_ishmael` | `monster_pequod_captain_ishmael` | 적 전용 엘리트 | enemy-only elite (BURN); generated by gen_persona_rows.py |
+| 정사무소 대표 이스마엘 | `jeong_head_ishmael` | `monster_jeong_head_ishmael` | 적 전용 엘리트 | enemy-only elite (BURN); generated by gen_persona_rows.py |
+| 피쿼드호 작살잡이 히스클리프 | `pequod_harpooner_heathcliff` | `monster_pequod_harpooner_heathcliff` | 적 전용 엘리트 | enemy-only elite (CHARGE); generated by gen_persona_rows.py |
+| 중지 작은 형님 히스클리프 | `middle_finger_little_heathcliff` | `monster_middle_finger_little_heathcliff` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| 홍원 군주 홍루 | `hongwon_lord_hong_lu` | `monster_hongwon_lord_hong_lu` | 적 전용 엘리트 | enemy-only elite (RUPTURE); generated by gen_persona_rows.py |
+| 흑운회 와카슈 홍루 | `heukunhoe_wakashu_hong_lu` | `monster_heukunhoe_wakashu_hong_lu` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| 남부 시 협회 5과 히스클리프 | `south_si5_heathcliff` | `monster_south_si5_heathcliff` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| 남부 세븐 협회 4과 히스클리프 | `south_seven4_heathcliff` | `monster_south_seven4_heathcliff` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| 남부 외우피 협회 3과 히스클리프 | `south_ouphi3_heathcliff` | `monster_south_ouphi3_heathcliff` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| 로보토미 E.G.O 여우비 히스클리프 | `lobotomy_ego_foxrain_heathcliff` | `monster_lobotomy_ego_foxrain_heathcliff` | 적 전용 엘리트 | enemy-only elite (CHARGE); generated by gen_persona_rows.py |
+| W사 4등급 정리 요원 - CCA 히스클리프 | `w4_heathcliff` | `monster_w4_heathcliff` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| 거미집 엄지 제자 히스클리프 | `spider_thumb_disciple_heathcliff` | `monster_spider_thumb_disciple_heathcliff` | 적 전용 일반 | enemy-only normal (BLEED); generated by gen_persona_rows.py |
+| 남부 리우 협회 4과 이스마엘 | `liu_ishmael` | `liu_ishmael` | 플레이어 | player unit (explicit mapping, generated) |
+| 가주 후보 이스마엘 | `heir_candidate_ishmael` | `monster_heir_candidate_ishmael` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| 거미집 중지 제자 이스마엘 | `spider_middle_finger_disciple_ishmael` | `monster_spider_middle_finger_disciple_ishmael` | 적 전용 일반 | enemy-only normal (BLEED); generated by gen_persona_rows.py |
+| 남부 시 협회 5과 이스마엘 | `south_si5_ishmael` | `monster_south_si5_ishmael` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| G사 부장 오티스 | `g_otis` | `monster_g_otis` | 적 전용 엘리트 | enemy-only elite (BLEED); generated by gen_persona_rows.py |
+| T사 3등급 강력징수직 직원 오티스 | `t_otis` | `monster_t_otis` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| W사 3등급 정리 요원 팀장 오티스 | `w_otis` | `monster_w_otis` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| LCB 수감자 오티스 | `lcb_otis` | `monster_lcb_otis` | 적 전용 일반 | enemy-only normal (BLEED); generated by gen_persona_rows.py |
+| LCA 우제트 선봉 3팀 팀장 오티스 | `lca_uzette_vanguard3_otis` | `monster_lca_uzette_vanguard3_otis` | 적 전용 일반 | enemy-only normal (BLEED); generated by gen_persona_rows.py |
+| 거미집 약지 제자 파우스트 | `spider_ring_finger_disciple_faust` | `monster_spider_ring_finger_disciple_faust` | 적 전용 일반 | enemy-only normal (BLEED); generated by gen_persona_rows.py |
+| 검지 수행자 【쪽지】 파우스트 | `index_finger_ascetic_faust` | `monster_index_finger_ascetic_faust` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| 검계 살수 파우스트 | `gumgye_salsu_faust` | `monster_gumgye_salsu_faust` | 적 전용 일반 | enemy-only normal (POISE); generated by gen_persona_rows.py |
+| 남부 세븐 협회 4과 파우스트 | `south_seven4_faust` | `monster_south_seven4_faust` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| 서부 츠바이 협회 3과 싱클레어 | `west_zwei3_sinclair` | `monster_west_zwei3_sinclair` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 쐐기 사무소 해결사 싱클레어 | `wedge_fixer_sinclair` | `monster_wedge_fixer_sinclair` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 북부 제뱌찌 협회 3과 싱클레어 | `north_zebazzi3_sinclair` | `monster_north_zebazzi3_sinclair` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 마리아치 보스 싱클레어 | `mariachi_boss_sinclair` | `monster_mariachi_boss_sinclair` | 적 전용 엘리트 | enemy-only elite (TREMOR); generated by gen_persona_rows.py |
+| 새벽 사무소 해결사 싱클레어 | `dawn_fixer_sinclair` | `monster_dawn_fixer_sinclair` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 로보토미 E.G.O 후회 파우스트 | `lobotomy_ego_regret_faust` | `monster_lobotomy_ego_regret_faust` | 적 전용 엘리트 | enemy-only elite (CHARGE); generated by gen_persona_rows.py |
+| 남부 츠바이 협회 4과 파우스트 | `south_zwei4_faust` | `monster_south_zwei4_faust` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 멀티크랙 사무소 대표 파우스트 | `multicrack_head_faust` | `monster_multicrack_head_faust` | 적 전용 엘리트 | enemy-only elite (CHARGE); generated by gen_persona_rows.py |
+| 동부 시 협회 3과 파우스트 | `east_si3_faust` | `monster_east_si3_faust` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| 20구 유로지비 홍루 | `district20_eurojibi_hong_lu` | `monster_district20_eurojibi_hong_lu` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| K사 3등급 적출직 직원 홍루 | `k_extractor_hong_lu` | `monster_k_extractor_hong_lu` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| LCB 수감자 홍루 | `lcb_hong_lu` | `monster_lcb_hong_lu` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| R사 제 4무리 순록팀 홍루 | `r4_reindeer_hong_lu` | `monster_r4_reindeer_hong_lu` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| 데드레빗츠 보스 뫼르소 | `deadrabbits_boss_meursault` | `monster_deadrabbits_boss_meursault` | 적 전용 엘리트 | enemy-only elite (BURN); generated by gen_persona_rows.py |
+| 남부 리우 협회 6과 뫼르소 | `south_liu6_meursault` | `monster_south_liu6_meursault` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| 남부 디에치 협회 4과 부장 뫼르소 | `south_dieci4_meursault` | `monster_south_dieci4_meursault` | 적 전용 엘리트 | enemy-only elite (BURN); generated by gen_persona_rows.py |
+| 검계 우두머리 뫼르소 | `gumgye_boss_meursault` | `monster_gumgye_boss_meursault` | 적 전용 엘리트 | enemy-only elite (POISE); generated by gen_persona_rows.py |
+| 워더링하이츠 버틀러 파우스트 | `wuthering_butler_faust` | `monster_wuthering_butler_faust` | 적 전용 일반 | enemy-only normal (SINKING); generated by gen_persona_rows.py |
+| 새벽 사무소 해결사 파우스트 | `dawn_fixer_faust` | `monster_dawn_fixer_faust` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| 쥐는 자 파우스트 | `grasp_faust` | `monster_grasp_faust` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| 흑수 - 묘 필두 파우스트 | `heuksu_mao_chief_faust` | `monster_heuksu_mao_chief_faust` | 적 전용 엘리트 | enemy-only elite (RUPTURE); generated by gen_persona_rows.py |
+| 살아남은 로보토미 직원 파우스트 | `survivor_lobotomy_faust` | `monster_survivor_lobotomy_faust` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| 거미집 중지 아비 오티스 | `spider_middle_finger_abi_otis` | `monster_spider_middle_finger_abi_otis` | 적 전용 엘리트 | enemy-only elite (BLEED); generated by gen_persona_rows.py |
+| 검계 살수 오티스 | `gumgye_salsu_otis` | `monster_gumgye_salsu_otis` | 적 전용 일반 | enemy-only normal (POISE); generated by gen_persona_rows.py |
+| 남부 섕크 협회 4과 오티스 | `south_shank4_otis` | `monster_south_shank4_otis` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 와일드헌트 히스클리프 | `wildhunt_heathcliff` | `monster_wildhunt_heathcliff` | 적 전용 엘리트 | enemy-only elite (CHARGE); generated by gen_persona_rows.py |
+| 에드가 가문 버틀러 이스마엘 | `edgar_butler_ishmael` | `monster_edgar_butler_ishmael` | 적 전용 일반 | enemy-only normal (SINKING); generated by gen_persona_rows.py |
+| 서부 츠바이 협회 3과 이스마엘 | `west_zwei3_ishmael` | `monster_west_zwei3_ishmael` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 어금니 보트 센터 해결사 이스마엘 | `fang_fixer_ishmael` | `monster_fang_fixer_ishmael` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| 로보토미 E.G.O 출렁임 이스마엘 | `lobotomy_ego_wobble_ishmael` | `monster_lobotomy_ego_wobble_ishmael` | 적 전용 엘리트 | enemy-only elite (BURN); generated by gen_persona_rows.py |
+| S사 추노꾼 홍루 | `s_bounty_hong_lu` | `monster_s_bounty_hong_lu` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| W사 2등급 정리 요원 홍루 | `w2_hong_lu` | `monster_w2_hong_lu` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| 갈고리 사무소 해결사 홍루 | `hook_fixer_hong_lu` | `monster_hook_fixer_hong_lu` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| 서부 섕크 협회 3과 뫼르소 | `west_shank3_meursault` | `monster_west_shank3_meursault` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 약지 야수파 스튜던트 뫼르소 | `ring_finger_fauve_student_meursault` | `monster_ring_finger_fauve_student_meursault` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| 로보토미 E.G.O 호넷【변조】 뫼르소 | `lobotomy_ego_hornet_meursault` | `monster_lobotomy_ego_hornet_meursault` | 적 전용 엘리트 | enemy-only elite (BURN); generated by gen_persona_rows.py |
+| 장미스패너 공방 해결사 뫼르소 | `rose_spanner_workshop_fixer_meursault` | `monster_rose_spanner_workshop_fixer_meursault` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| 어금니 보트 센터 해결사 싱클레어 | `fang_fixer_sinclair` | `monster_fang_fixer_sinclair` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 오트쿠튀르 르루주 붉은 신 싱클레어 | `couture_rouge_sinclair` | `monster_couture_rouge_sinclair` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 워더링하이츠 치프 버틀러 오티스 | `wuthering_chief_butler_otis` | `monster_wuthering_chief_butler_otis` | 적 전용 일반 | enemy-only normal (SINKING); generated by gen_persona_rows.py |
+| 흑수 - 묘 오티스 | `heuksu_mao_otis` | `monster_heuksu_mao_otis` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| 어금니 사무소 해결사 오티스 | `fang_fixer_otis` | `monster_fang_fixer_otis` | 적 전용 일반 | enemy-only normal (BLEED); generated by gen_persona_rows.py |
+| 라만차랜드 이발사 오티스 | `otis_barber` | `otis_barber` | 플레이어 | player unit (explicit mapping, generated) |
+| 약지 점묘파 스튜던트 오티스 | `ring_finger_pointillist_student_otis` | `monster_ring_finger_pointillist_student_otis` | 적 전용 일반 | enemy-only normal (BLEED); generated by gen_persona_rows.py |
+| 쐐기 사무소 대표 오티스 | `wedge_head_otis` | `monster_wedge_head_otis` | 적 전용 엘리트 | enemy-only elite (BLEED); generated by gen_persona_rows.py |
+| 로보토미 E.G.O 마탄 오티스 | `lobotomy_ego_matan_otis` | `monster_lobotomy_ego_matan_otis` | 적 전용 엘리트 | enemy-only elite (BLEED); generated by gen_persona_rows.py |
+| 남부 세븐 협회 6과 부장 오티스 | `south_seven6_otis` | `monster_south_seven6_otis` | 적 전용 엘리트 | enemy-only elite (BURN); generated by gen_persona_rows.py |
+| LCB 수감자 히스클리프 | `lcb_heathcliff` | `lcb_heathcliff` | 플레이어 | player unit (explicit mapping, generated) |
+| N사 작은 망치 히스클리프 | `n_little_hammer_heathcliff` | `monster_n_little_hammer_heathcliff` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| R사 제 4무리 토끼팀 히스클리프 | `r4_rabbit_heathcliff` | `monster_r4_rabbit_heathcliff` | 적 전용 엘리트 | enemy-only elite (CHARGE); generated by gen_persona_rows.py |
+| LCB 수감자 로쟈 | `lcb_rodion` | `monster_lcb_rodion` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| LCE E.G.O 홍염살 파우스트 | `lce_ego_hongyeomsal_faust` | `monster_lce_ego_hongyeomsal_faust` | 적 전용 엘리트 | enemy-only elite (CHARGE); generated by gen_persona_rows.py |
+| LCB 수감자 파우스트 | `lcb_faust` | `monster_lcb_faust` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| W사 2등급 정리 요원 파우스트 | `w_faust` | `w_faust` | 플레이어 | player unit (explicit mapping, generated) |
+| 중지 작은 아우 싱클레어 | `middle_finger_little_sinclair` | `monster_middle_finger_little_sinclair` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 흑수 - 유 싱클레어 | `heuksu_yu_sinclair` | `monster_heuksu_yu_sinclair` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| 쥐어들 자 싱클레어 | `grasp_sinclair` | `monster_grasp_sinclair` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 흑운회 와카슈 히스클리프 | `heukunhoe_wakashu_heathcliff` | `monster_heukunhoe_wakashu_heathcliff` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| 흑수 - 유 필두 히스클리프 | `heuksu_yu_chief_heathcliff` | `monster_heuksu_yu_chief_heathcliff` | 적 전용 엘리트 | enemy-only elite (RUPTURE); generated by gen_persona_rows.py |
+| 마침표 사무소 해결사 히스클리프 | `period_fixer_heathcliff` | `monster_period_fixer_heathcliff` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| 오트쿠튀르 르루주 바느질의 왕 히스클리프 | `couture_rouge_sewing_king_heathcliff` | `monster_couture_rouge_sewing_king_heathcliff` | 적 전용 엘리트 | enemy-only elite (CHARGE); generated by gen_persona_rows.py |
+| 멀티크랙 사무소 해결사 히스클리프 | `multicrack_fixer_heathcliff` | `monster_multicrack_fixer_heathcliff` | 적 전용 일반 | enemy-only normal (CHARGE); generated by gen_persona_rows.py |
+| 동부 섕크 협회 3과 홍루 | `east_shank3_hong_lu` | `monster_east_shank3_hong_lu` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 남부 디에치 협회 4과 홍루 | `south_dieci4_hong_lu` | `monster_south_dieci4_hong_lu` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| 남부 리우 협회 5과 홍루 | `south_liu5_hong_lu` | `monster_south_liu5_hong_lu` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| 거미집 약지 아비 홍루 | `spider_ring_finger_abi_hong_lu` | `monster_spider_ring_finger_abi_hong_lu` | 적 전용 일반 | enemy-only normal (BLEED); generated by gen_persona_rows.py |
+| 남부 츠바이 협회 6과 싱클레어 | `south_zwei6_sinclair` | `monster_south_zwei6_sinclair` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 거미집 소지 제자 싱클레어 | `spider_sojae_disciple_sinclair` | `monster_spider_sojae_disciple_sinclair` | 적 전용 일반 | enemy-only normal (BLEED); generated by gen_persona_rows.py |
+| LCB 수감자 싱클레어 | `lcb_sinclair` | `monster_lcb_sinclair` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 동부 엄지 솔다토 II 싱클레어 | `east_thumb_soldato_sinclair` | `monster_east_thumb_soldato_sinclair` | 적 전용 일반 | enemy-only normal (TREMOR); generated by gen_persona_rows.py |
+| 검계 살수 싱클레어 | `gumgye_salsu_sinclair` | `monster_gumgye_salsu_sinclair` | 적 전용 일반 | enemy-only normal (POISE); generated by gen_persona_rows.py |
+| 로보토미 E.G.O 홍적 싱클레어 | `lobotomy_ego_hongjeok_sinclair` | `monster_lobotomy_ego_hongjeok_sinclair` | 적 전용 엘리트 | enemy-only elite (TREMOR); generated by gen_persona_rows.py |
+| 남부 섕크 협회 4과 부장 싱클레어 | `south_shank4_sinclair` | `monster_south_shank4_sinclair` | 적 전용 엘리트 | enemy-only elite (TREMOR); generated by gen_persona_rows.py |
+| 중지 작은 아우 뫼르소 | `middle_finger_little_meursault` | `monster_middle_finger_little_meursault` | 적 전용 일반 | enemy-only normal (BURN); generated by gen_persona_rows.py |
+| 흑운회 부조장 이스마엘 | `heukunhoe_vice_ishmael` | `monster_heukunhoe_vice_ishmael` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| 오트쿠튀르 르누아르 3F 방송실 홍루 | `couture_renoir_broadcast_hong_lu` | `monster_couture_renoir_broadcast_hong_lu` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| 마침표 사무소 대표 홍루 | `period_head_hong_lu` | `monster_period_head_hong_lu` | 적 전용 엘리트 | enemy-only elite (RUPTURE); generated by gen_persona_rows.py |
+| 송곳니 사냥 사무소 해결사 홍루 | `fangs_hunt_fixer_hong_lu` | `monster_fangs_hunt_fixer_hong_lu` | 적 전용 일반 | enemy-only normal (RUPTURE); generated by gen_persona_rows.py |
+| 콩콩이파 두목 홍루 | `kongkong_boss_hong_lu` | `monster_kongkong_boss_hong_lu` | 적 전용 엘리트 | enemy-only elite (RUPTURE); generated by gen_persona_rows.py |
 
 ## 출력 구조
 
@@ -288,6 +419,8 @@ assets/sprites/
 
 ## 알려진 한계
 
+- `lcb_heathcliff` 기본 세트에는 스킬 gif(skill_1..3)가 없고 `lcb_heathcliff__remember` 변형에만 있습니다. 기본 외형을 바꿀지(`default_variant`) 결정이 필요합니다. 지금은 스킬 상태가 절차적 폴백입니다.
+- 오티스 III 폼의 skill_2는 같은 persona 오버라이드를 쓰므로 측정 배율이 약 -10 % (허용 ±12 % 안)입니다. 폼별 오버라이드는 지원하지 않습니다.
 - `skill_3b`(스킬 3의 두 번째 부분)는 스프라이트 상태로만 저장합니다. 전투 뷰가 `skill_3` 뒤에 이어 재생하도록 연결하지 않았습니다 (`has_animation("skill_3b")`로 확인 가능).
 - `Skill3_Enhanced_Attack_Sprite.png`는 무시합니다 (이름이 `skill3_pose`와 겹칩니다).
 - 스킬 히트 프레임 휴리스틱은 근사치입니다 (돈키호테 팩 일부는 두 개 이상의 타격이 한 장면에 몰려 있습니다).
