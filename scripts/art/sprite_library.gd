@@ -268,6 +268,7 @@ static func _load_texture(path: String) -> Texture2D:
 	if img == null or img.is_empty():
 		push_warning("SpriteLibrary: cannot decode %s" % path)
 		return null
+	img.generate_mipmaps()   # FR-C: 3D 아레나는 축소 표시하므로 밉맵을 만든다(2D 경로에는 영향 없음)
 	var tex := ImageTexture.create_from_image(img)
 	_texture_cache[path] = tex
 	return tex
