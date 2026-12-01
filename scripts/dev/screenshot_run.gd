@@ -14,6 +14,14 @@ func _ready() -> void:
 		if a.begins_with("--out="):
 			_out_dir = a.substr(6)
 	DirAccess.make_dir_recursive_absolute(_out_dir)
+	# 워치독: --timeout=<초>(기본 600) 안에 끝나지 않으면 강제 종료한다(멈춤 방지).
+	var limit := 600.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--timeout="):
+			limit = float(a.substr(10))
+	get_tree().create_timer(limit, true, false, true).timeout.connect(func() -> void:
+		print("WATCHDOG timeout after %.0fs, quitting" % limit)
+		get_tree().quit(2))
 	if "--persona-shots" in OS.get_cmdline_user_args():
 		call_deferred("_run_persona_shots")
 	elif "--battle-shots" in OS.get_cmdline_user_args():
@@ -24,6 +32,18 @@ func _ready() -> void:
 
 func _wait(sec: float) -> void:
 	await get_tree().create_timer(sec).timeout
+
+
+## 배경: Main 없이 보드만 띄우는 하네스에서도 게임과 같은 배경색(LimbusTheme.BG)을 깐다(기본 클리어색은 회색).
+func _add_bg() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = -1
+	add_child(layer)
+	var rect := ColorRect.new()
+	rect.color = LimbusTheme.BG
+	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(rect)
 
 
 ## 현재 프레임을 PNG로 저장한다.
@@ -39,6 +59,7 @@ func _snap(shot_name: String) -> void:
 ## 전투 화면만 빠르게 찍는다(--battle-shots, --skin-all=<persona> 과 함께 쓴다).
 ## 시점마다 유닛 상태를 로그로 남겨 스프라이트 포즈와 대조한다.
 func _run_battle_shots() -> void:
+	_add_bg()
 	var board := BattleBoard.new()
 	add_child(board)
 	await _wait(0.2)
@@ -78,7 +99,7 @@ func _run_persona_shots() -> void:
 		keys = _all_personas()
 	var stars_arg: Array = _arg_list("--stars=")
 	for key in keys:
-		var stars: Array = stars_arg if not stars_arg.is_empty() else _form_stars(String(key))
+		var stars: Array = stars_arg if not stars_arg.is_empty() else _form_stars(str(key))
 		for st in stars:
 			await _pose_board(str(key), int(st))
 	print("PERSONA_SHOTS done")
@@ -121,6 +142,7 @@ func _pose_board(key: String, star_level: int) -> void:
 	Unit._skin_override = key
 	SpriteLibrary._ensure_skins()
 	SpriteLibrary._skins[Unit.SKIN_OVERRIDE_KEY] = key
+	_add_bg()
 	var board := BattleBoard.new()
 	add_child(board)
 	var ps: Array = []
@@ -134,6 +156,7 @@ func _pose_board(key: String, star_level: int) -> void:
 	for u in board.units:
 		var xi: int = u.cell.x if u.team == 0 else 7 - u.cell.x
 		_set_pose(u, POSE_ORDER[u.cell.y * 4 + xi])
+	print("PROGRESS %s star=%d" % [key, star_level])
 	await _snap("%s_s%d" % [key, star_level])
 	print("POSE_BOARD %s star=%d skin=%s" % [key, star_level, str(board.units.size() > 0 and board.units[0].has_skin_sprite())])
 	board.queue_free()
