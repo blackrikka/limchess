@@ -226,6 +226,7 @@ func _resolve(clash: Clash = null) -> void:
 		half = bool(board.modifiers.get("clash_loss_half_power", false))
 
 	# 패자: 피해 없음. 넉백(연출 후 해제), 마나 35%.
+	_disengage(loser, &"heavy_loss")
 	loser.knockback_from(winner)
 
 	# 승자: 남은 코인으로 스킬 발동. 충전은 이 시점에 실제 소모한다.
@@ -288,8 +289,17 @@ func _show(c: Clash) -> void:
 
 
 func _enter(u: Unit) -> void:
+	_disengage(u, &"heavy_start")
 	u.machine.change(&"clash")
 	u.end_passing()
+
+
+## 교전 중인 유닛이 중합에 들어가면 교전 쌍을 푼다(CLASH_V3 §2.6, CV-3). board.engage가 없으면 무시.
+func _disengage(u: Unit, reason: StringName) -> void:
+	if board != null and is_instance_valid(u):
+		var eng = board.get("engage")
+		if eng != null and eng.has_method("dissolve"):
+			eng.dissolve(u, reason)
 
 
 func _duel_input(skill: SkillData, u: Unit, mult: float) -> Dictionary:

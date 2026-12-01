@@ -23,6 +23,7 @@ const BOB_AMP := 2.5
 const BOB_TIME := 0.16
 const LEAN_RAD := 0.04
 const LEAN_TIME := 0.32
+const SEG_MIN := 0.40              ## play_segment 최소 자연 길이(초)
 ## FSM 용어 -> 애니메이션 이름.
 const ALIAS := {&"clash": &"guard", &"stagger": &"hurt", &"attack": &"skill_1"}
 ## 끝나면 대기로 돌아가는 행동 애니메이션(잠금이 없을 때).
@@ -53,6 +54,9 @@ var _hits: Array[int] = []
 var _hit_next := 0
 var _bob_tw: Tween = null
 var _lean_tw: Tween = null
+var _hold_t := 0.0                   # 히트스톱 잔여 시간(전투 시간). 0보다 크면 재생 정지
+var _seg_active := false             # play_segment 재생 중: 구간 끝 프레임에서 멈춘다
+var _seg_last := 0                   # 구간 마지막 프레임 인덱스
 
 
 ## 스킨을 만든다. skin_id는 SpriteLibrary의 unit_id(또는 가상 오버라이드 키). 성공하면 true.
@@ -134,7 +138,7 @@ func idle_top_px() -> float:
 func set_time_rate(v: float) -> void:
 	_time_rate = maxf(v, 0.0)
 	if _anim != null:
-		_anim.speed_scale = _rate * _time_rate
+		_anim.speed_scale = _speed()
 	for tw in [_bob_tw, _lean_tw]:
 		if tw != null and tw.is_valid():
 			tw.set_speed_scale(_time_rate)
@@ -173,7 +177,7 @@ func play_state(state: StringName, speed: float = 1.0, force: bool = false) -> v
 	else:
 		_stop_bob()
 	if same and not force:
-		_anim.speed_scale = _rate * _time_rate
+		_anim.speed_scale = _speed()
 		return
 	_play(anim)
 
@@ -204,6 +208,66 @@ func play_once(state: StringName, dur: float) -> bool:
 	_lock_t = dur
 	play_state(s, nat / maxf(dur, 0.05) if nat > 0.0 else 1.0, true)
 	return true
+
+
+## 구간 재생(교환 연출, CLASH_V3 §5.4): state의 자연 시간 [t_from, t_to](초)만 재생한다. 구간은 최소 0.40 s로 늘린다.
+## logic_dur 초(전투 시간) 안에 구간을 끝내도록 재생 배율을 정하고, 구간 끝 프레임에서 멈춘 채 잠금이 끝날 때까지 둔다.
+## 원본이 없으면 false(호출자가 대체 포즈를 고른다).
+func play_segment(state: StringName, t_from: float, t_to: float, logic_dur: float) -> bool:
+	if _anim == null:
+		return false
+	var s: StringName = ALIAS.get(state, state)
+	var anim := _anim_name(s)
+	if anim == &"idle" or not _anim.sprite_frames.has_animation(anim):
+		return false
+	var total := natural_length(anim)
+	if total <= 0.0:
+		return false
+	var t0 := clampf(t_from, 0.0, total)
+	var t1 := clampf(t_to, 0.0, total)
+	if t1 - t0 < SEG_MIN:
+		t1 = minf(total, t0 + SEG_MIN)
+		t0 = maxf(0.0, t1 - SEG_MIN)
+	var dur := maxf(logic_dur, 0.05)
+	_lock_t = dur
+	_pending = &""
+	_state = s
+	_stop_bob()
+	_play(anim)
+	_rate = (t1 - t0) / dur
+	_anim.frame = _frame_at(anim, t0)
+	_anim.frame_progress = 0.0
+	_seg_last = _frame_at(anim, maxf(t0, t1 - 0.0001))
+	_seg_active = true
+	_anim.speed_scale = _speed()
+	return true
+
+
+## 히트스톱: dur(전투 시간) 동안 애니메이션을 멈춘다. 시뮬레이션 틱은 멈추지 않는다(쌍 국소 연출).
+func hold(dur: float) -> void:
+	_hold_t = maxf(_hold_t, dur)
+	if _anim != null:
+		_anim.speed_scale = _speed()
+
+
+## 연출 밀림(픽셀): 스프라이트만 옮긴다. 발 기준점(_feet)과 HUD는 움직이지 않는다. Vector2.ZERO면 원위치.
+func set_nudge(px: Vector2) -> void:
+	if _anim != null:
+		_anim.position = px
+
+
+## 시간 t(자연 초)이 속한 프레임 인덱스. 프레임 지속은 sprite_frames 의 상대값 / 애니메이션 속도.
+func _frame_at(anim: StringName, t: float) -> int:
+	var sf := _anim.sprite_frames
+	var spd := maxf(sf.get_animation_speed(anim), 0.001)
+	var n := sf.get_frame_count(anim)
+	var acc := 0.0
+	for i in n:
+		var d := sf.get_frame_duration(anim, i) / spd
+		if t < acc + d:
+			return i
+		acc += d
+	return maxi(0, n - 1)
 
 
 ## 피격 오버레이(기본 0.2초). 대기/이동 중에만 hurt 포즈를 보여 주고 끝나면 원래 포즈로 돌아간다.
@@ -263,7 +327,15 @@ func advance(delta: float) -> void:
 		_lock_t = maxf(0.0, _lock_t - dt)
 		if _lock_t <= 0.0:
 			_end_lock()
-	_anim.speed_scale = _rate * _time_rate
+	if _hold_t > 0.0:
+		_hold_t = maxf(0.0, _hold_t - dt)
+	_anim.speed_scale = _speed()
+	if _seg_active and (_anim.frame > _seg_last or (_anim.frame == _seg_last and _anim.frame_progress >= 0.999)):
+		# 구간 끝: 마지막 프레임에서 멈춘다(구간 밖 프레임을 보여 주지 않는다). 잠금 종료 시 대기로 돌아간다.
+		_seg_active = false
+		_anim.frame = _seg_last
+		_anim.frame_progress = 0.0
+		_anim.pause()
 	var k := flash
 	_anim.modulate = Color(1.0 + 0.9 * k, 1.0 + 0.9 * k, 1.0 + 0.9 * k, 1.0)
 	position.x = _feet.x + lunge_px
@@ -306,9 +378,15 @@ func _play(anim: StringName) -> void:
 	_anim.frame_progress = 0.0
 	_anim.offset = _offset_for(anim)
 	_apply_scale(anim)
-	_anim.speed_scale = _rate * _time_rate
+	_seg_active = false
+	_anim.speed_scale = _speed()
 	_anim.play(anim)
 	_setup_hits(anim)
+
+
+## 실제 재생 배율: 히트스톱 중이면 0, 아니면 행동 배율 × 배속.
+func _speed() -> float:
+	return 0.0 if _hold_t > 0.0 else _rate * _time_rate
 
 
 func _setup_hits(anim: StringName) -> void:

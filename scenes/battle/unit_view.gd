@@ -22,6 +22,24 @@ const SKIN_SKILL_MAX := 1.2
 const SKIN_HUD_Z := 19
 const ROW_Z := 10
 const CASTER_Z := 5
+## 교전 연출(CV-3, CLASH_V3 §1.5·§5). 로직 시간은 건드리지 않고 시각 위치·포즈·스파크만 정한다.
+const ENGAGE_HUD_FOLLOW := 0.5       ## HUD가 몸의 접촉 미끄러짐 x를 따르는 비율(칩 줄은 칸에 고정)
+const KB_TIME := 0.2                 ## 넉백 잔여 시각 이동 시간(전투 시간)
+const SP_PULSE_T := 0.25             ## SP 링 맥동(전투 시간)
+const SP_STAR_BORDER := 30           ## 합만으로 오르는 SP 상한(EngageRules.CLASH_SP_SOFTCAP)과 같은 기준의 금색 테두리
+const AR_LUNGE_PX := 10.0            ## AR 공격자 돌진(§5.3)
+const AR_HIT_FRAC := 0.49            ## 교환 길이 대비 첫 타격 시점(EngageManager.AR_HIT0 / AR_DUR)
+const CLASH_CONTACT_FRAC := 0.20     ## CLASH 접촉 시점(§5.2 150/780)
+const CLASH_BUMP_PX := 6.0           ## CLASH 접촉 시 몸이 상대 쪽으로 미는 양(IMPACT_PUSH)
+const CLASH_ROUND_FRACS := [0.30, 0.42, 0.54]   ## CLASH 라운드 스파크 시점(교환 길이 대비)
+const HITSTOP_REACT := 0.04          ## 피격 반응 시 히트스톱(쌍 국소, 40 ms)
+const HITSTOP_CONTACT := 0.05        ## CLASH 접촉 히트스톱(50 ms)
+const SEG_PRE := 0.30                ## 적중 전 구간(자연 초, §5.4)
+const SEG_POST := 0.25               ## 적중 후 구간(자연 초, §5.4)
+const FX_Z := 25                     ## 스파크 노드의 상대 z(같은 행 위·다음 행 아래)
+const SPARK_BIG_LIFE := 0.14
+const SPARK_SMALL_LIFE := 0.09
+const SPARK_CAP := 6                 ## 동시 스파크 상한(R2)
 
 ## 전투 배율 (KEYWORD_DESIGN §1.5, §3, §2.x)
 const STAGGER_VULN_MULT := 1.25      # X2 경직 취약: 경직·기절 대상이 받는 코인 피해
@@ -122,6 +140,20 @@ var view: UnitSprite = null
 var _hud: Node2D = null      # 스킨 유닛의 HUD(바·칩·이름). 스프라이트보다 위에 그리려고 자식 노드로 둔다.
 var _lunge_proc := false     # 스킬 gif가 없을 때: 이동 포즈 + 절차적 돌진
 
+# 교전 접촉 · 교환 연출(CV-3). 몸(position) = 칸 중심 + engage_offset + 밀림 + 넉백 잔여. 논리 칸은 건드리지 않는다.
+var engage_offset := Vector2.ZERO   ## 접촉 오프셋(EngageManager.set_engage_offset이 매 스텝 설정, px)
+var sp_pulse := 0.0                 ## SP 링 맥동 잔여(전투 시간)
+var _engage_nudge := Vector2.ZERO   ## set_engage_offset의 nudge 인자(HUD 포함 전체 추종)
+var _lunge_body := Vector2.ZERO     ## 교환 돌진·접촉 밀림(몸 전체, HUD 포함 추종)
+var _kb_from := Vector2.ZERO        ## 넉백 직후 시각 잔여: 제자리에서 새 칸으로 미끄러지는 양
+var _kb_t := 0.0
+var _hud_rel_x := 0.0              ## HUD 앵커의 칸 기준 x. 칩 줄은 칸 기준 -60에 고정하려고 쓴다
+var _xc: Dictionary = {}           ## 현재 교환 연출 {t, dur, ev, peak, peak_t, dir}
+var _sparks: Array = []            ## 스파크 {p, age, life, big, angs}
+var _spark_rng := RandomNumberGenerator.new()  ## 연출 전용(게임 RNG 미사용, §6.1 R6)
+var _sp_hit_seen: Dictionary = {}  ## 공격자 instance_id -> 마지막으로 피격 SP -1을 받은 action_seq(§4.3)
+var _fx: Node2D = null             ## 스파크 그리기 노드(유닛 자식, 몸과 함께 움직인다)
+
 ## 내부 AnimatedSprite2D(테스트·스크린샷용). 스킨이 없으면 null.
 var sprite: AnimatedSprite2D:
 	get:
@@ -175,6 +207,17 @@ func setup(unit_data: UnitData, star_level: int, team_id: int, gift_list: Array,
 	machine.add(&"stagger", StaggerState.new(self, machine))
 	machine.add(&"dead", DeadState.new(self, machine))
 	machine.change(&"idle")
+	sp_pulse = 0.0
+	engage_offset = Vector2.ZERO
+	_engage_nudge = Vector2.ZERO
+	_lunge_body = Vector2.ZERO
+	_kb_from = Vector2.ZERO
+	_kb_t = 0.0
+	_xc = {}
+	_sparks.clear()
+	_sp_hit_seen.clear()
+	_spark_rng.seed = int(get_instance_id()) ^ 0x51A4
+	_build_fx()
 	_build_skin()
 
 
@@ -378,9 +421,9 @@ func place(c: Vector2i) -> void:
 	snap_to_cell()
 
 
+## 칸 중심으로 맞춘다. 교전 접촉 오프셋·연출 밀림이 있으면 그것을 유지한 채 맞춘다(해제는 set_engage_offset(ZERO)가 한다).
 func snap_to_cell() -> void:
-	if board != null:
-		position = board.grid.cell_to_world(cell)
+	_refresh_position(true)
 
 
 ## 논리 칸을 바꾼다(정지). 이동 중 시각 위치도 이 칸에 맞춘다.
@@ -417,9 +460,12 @@ func knockback_from(src: Unit) -> void:
 	var nc := cell + d
 	if not grid.in_bounds(nc) or not grid.units_at(nc).is_empty():
 		return
+	# 시각: 제자리에서 출발해 새 칸으로 KB_TIME 동안 미끄러진다. 교전 복귀 중에도 매 스텝 덮어쓰이지 않게 잔여 오프셋으로 푼다.
+	var before := position
 	step_to(nc)
-	var tw := create_tween()
-	tw.tween_property(self, "position", grid.cell_to_world(cell), 0.2)
+	_kb_from = before - (grid.cell_to_world(cell) + engage_offset + _engage_nudge + _lunge_body)
+	_kb_t = KB_TIME
+	_refresh_position(true)
 
 
 # ---------- 상태 / 자원 ----------
@@ -439,6 +485,7 @@ func tick(dt: float) -> void:
 	status.tick(dt)
 	if not alive:
 		return
+	_tick_visual(dt)
 	machine.update(dt)
 
 
@@ -446,6 +493,10 @@ func tick(dt: float) -> void:
 func decide() -> StringName:
 	if board == null or not alive:
 		return &"idle"
+	var eng = board.get("engage")
+	if eng != null and eng.is_engaged(self):
+		# 교전 중 유닛은 교전 상태가 교환·스킬 전환을 맡는다(§1.1, §2.6).
+		return &"skill" if mana >= max_mana else &"engage"
 	if retarget_t <= 0.0 or not target_valid():
 		target = board.find_nearest_enemy(self)
 		retarget_t = 0.5
@@ -459,17 +510,34 @@ func decide() -> StringName:
 		if mana >= max_mana:
 			return &"skill"
 		if atk_cd <= 0.0:
+			if _wants_pair(target):
+				return &"idle"
 			return &"attack"
 		return &"idle"
 	return &"move"
+
+
+## 교전 짝짓기 대기(CLASH_V3 §1.2 조건 1: 공격 중인 유닛은 쌍에 들어가지 못한다). 상호 조준한 근접 적이 쌍이 없으면
+## 평타 대신 idle로 한 스텝 기다려 쌍 성립 기회를 준다. 스킨 유닛은 평타 길이가 쿨다운과 같아 idle 틈이 없어서 필요하다(실측).
+func _wants_pair(t: Unit) -> bool:
+	if board == null or t == null or not is_instance_valid(t) or t.target != self:
+		return false
+	var eng = board.get("engage")
+	if eng == null or not eng.has_method("pair_of"):
+		return false
+	if eng.pair_of(self) != null or eng.pair_of(t) != null:
+		return false
+	var d := BoardGrid.chebyshev(cell, t.cell)
+	return d >= 1 and d <= mini(attack_range, 2) and d <= int(t.attack_range)
 
 
 func target_valid() -> bool:
 	return target != null and is_instance_valid(target) and target.alive
 
 
+## 중합(HEAVY CLASH) 가능 상태. 교전 중(engage)도 도전을 받는다(§1.2 도전 수락, §2.6). 교전 해제는 ClashManager가 한다.
 func can_clash() -> bool:
-	return state == &"idle" or state == &"attack" or state == &"move"
+	return state == &"idle" or state == &"attack" or state == &"move" or state == &"engage"
 
 
 func is_stunned() -> bool:
@@ -490,6 +558,19 @@ func gain_mana(v: float) -> void:
 
 func add_sp(d: int) -> void:
 	sp = clampi(sp + d, -MAX_SP, MAX_SP)
+	if d > 0:
+		sp_pulse = SP_PULSE_T
+
+
+## 피격 SP 페널티(§4.3): 공격자의 행동(action_seq)당 1회 −1. 같은 행동의 다음 코인은 깎지 않는다.
+func _hit_sp_penalty(source: Variant) -> void:
+	if source is Unit and is_instance_valid(source):
+		var key: int = (source as Unit).get_instance_id()
+		var seq: int = (source as Unit).action_seq
+		if int(_sp_hit_seen.get(key, -1)) == seq:
+			return
+		_sp_hit_seen[key] = seq
+	add_sp(-1)
 
 
 func basic_skill() -> SkillData:
@@ -602,7 +683,8 @@ func _banquet(tgt: Unit, basic: bool) -> bool:
 
 ## 코인 1회 타격. heads는 호출자가 굴린 값(경직/기절 대상이면 내부에서 true로 강제).
 ## power는 스킬 요인 배율(compute_power(…, consume=true) 결과, 평타는 1.0). 대상 요인은 내부에서 곱한다.
-func strike(tgt: Unit, skill: SkillData, heads: bool, power: float, basic: bool, coin_idx: int = 0, coin_total: int = 1) -> void:
+## kw_mult: 키워드 부여 반복 수(합 승자 타격 2, 그 외 1). kw_mult > 1 은 합 결과 타격이므로 피해 SP 페널티가 없다(§4.3).
+func strike(tgt: Unit, skill: SkillData, heads: bool, power: float, basic: bool, coin_idx: int = 0, coin_total: int = 1, kw_mult: int = 1) -> void:
 	if tgt == null or not is_instance_valid(tgt) or not tgt.alive or not alive:
 		return
 	var is_last := coin_idx >= coin_total - 1
@@ -627,7 +709,7 @@ func strike(tgt: Unit, skill: SkillData, heads: bool, power: float, basic: bool,
 		_popup("연회", LimbusTheme.CRIMSON)
 	# 4. 피해 (보호막 → HP → SP −2 → 경직 누적은 take_damage 내부)
 	tgt.take_damage(dmg, self, {"coin": true, "crit": crit, "kw": 0, "credit": self,
-		"stagger_mult": 1.0, "label": ""})
+		"stagger_mult": 1.0, "label": "", "clash": kw_mult > 1})
 	if crit:
 		EventBus.crit_landed.emit(self, tgt, dmg)
 	if not tgt.alive:
@@ -637,7 +719,10 @@ func strike(tgt: Unit, skill: SkillData, heads: bool, power: float, basic: bool,
 	if not tgt.alive:
 		return
 	# 6. 키워드 부여 (kw_trigger 규칙)
-	_apply_keyword(tgt, skill, heads, is_last)
+	for _r in maxi(1, kw_mult):
+		_apply_keyword(tgt, skill, heads, is_last)
+		if not tgt.alive:
+			break
 	# 6'. 시너지 평타 훅 (리우 T2: 평타 앞면 코인이 화상 부여). 평타 코인에만.
 	if basic:
 		SynergyEffects.after_basic_coin(self, tgt, heads)
@@ -719,8 +804,9 @@ func take_damage(amount: float, source: Variant = null, info: Dictionary = {}) -
 	var lost := hp_before - hp
 	# 3) SP / 경직 누적
 	flash = 0.12
-	if not no_sp:
-		add_sp(-2)
+	# SP: 받은 공격 행동당 -1(공격자 action_seq의 첫 코인에서만). 합 결과 타격(info.clash)과 상태 피해(no_sp)는 0(§4.3).
+	if not no_sp and not bool(info.get("clash", false)):
+		_hit_sp_penalty(source)
 	stagger += dmg * stagger_mult
 	# 4) 기록
 	if source is Unit and source != self and is_instance_valid(source):
@@ -826,6 +912,280 @@ func popup_anchor() -> Vector2:
 	return Vector2(0.0, _skin_head_y() - POPUP_SKIN_GAP if view != null else POPUP_PLATE_Y)
 
 
+# ---------- 교전 접촉 · 교환 연출 (CV-3, CLASH_V3 §1.5 · §5) ----------
+
+## EngageManager가 매 스텝 부른다(쌍 복귀 중에는 배율 e가 실린 오프셋). 칸 데이터는 바꾸지 않는다.
+## 해제 시 ZERO를 주면 칸 중심으로 돌아간다(EngageManager._finish_pair / cancel_all).
+func set_engage_offset(v: Vector2, nudge: Vector2 = Vector2.ZERO) -> void:
+	if v == Vector2.ZERO and engage_offset != Vector2.ZERO and not _xc.is_empty():
+		_end_exchange_visual()   # 쌍 해제(복귀 완료): 진행 중이던 교환 연출은 끊는다
+	engage_offset = v
+	_engage_nudge = nudge
+	_refresh_position()
+
+
+## 몸 위치 = 칸 중심 + 접촉 오프셋 + 밀림 + 넉백 잔여. HUD 앵커 = 칸 중심 + F·오프셋 + 밀림 + 넉백 잔여.
+## 그래서 HUD는 몸의 x 미끄러짐의 절반만 따르고 y(발 기준)와 밀림·넉백은 전부 따른다. 칩 줄은 칸 기준 고정.
+func _refresh_position(force: bool = false) -> void:
+	if board == null or board.grid == null:
+		return
+	if not force and state == &"move":
+		return   # 이동 중에는 MoveState가 위치를 쓴다
+	var kb := _kb_from * clampf(_kb_t / KB_TIME, 0.0, 1.0)
+	var extra := _engage_nudge + _lunge_body + kb
+	position = board.grid.cell_to_world(cell) + engage_offset + extra
+	_hud_rel_x = ENGAGE_HUD_FOLLOW * engage_offset.x + extra.x
+	if _hud != null:
+		_hud.position = Vector2(_hud_rel_x - (engage_offset.x + extra.x), 0.0)
+
+
+## 매 스텝(tick): SP 맥동, 넉백 잔여, 교환 타임라인, 스파크 수명. 바뀐 것이 있으면 위치를 다시 쓴다.
+func _tick_visual(dt: float) -> void:
+	sp_pulse = maxf(0.0, sp_pulse - dt)
+	var dirty := false
+	if _kb_t > 0.0:
+		_kb_t = maxf(0.0, _kb_t - dt)
+		dirty = true
+	if not _xc.is_empty():
+		_step_exchange_visual(dt)
+		dirty = true
+	if not _sparks.is_empty():
+		_step_sparks(dt)
+	if dirty:
+		_refresh_position()
+
+
+## 교환 연출 훅(EngageManager · ClashManager가 부른다). dur은 전투 시간(초, 배속·일시정지 반영).
+## kind: &"ar" | &"clash" | &"heavy". phase: &"windup"(공격자, 합은 양쪽) · &"hold"(수비자 시작, 중합 접촉)
+##   · &"guard" · &"evade" · &"hurt"(첫 타격 반응). 원본 포즈가 없으면 폴백: evade→guard→skill3_pose→hurt, 끝까지 없으면 플래시.
+## 플레이스홀더(스킨 없음)는 포즈 대신 플래시와 기울임으로 같은 신호를 준다.
+func play_exchange_anim(kind: StringName, phase: StringName, dur: float) -> void:
+	if not alive or machine == null:
+		return
+	var d := maxf(dur, 0.05)
+	match phase:
+		&"windup":
+			_exch_windup(kind, d)
+		&"hold":
+			if kind == &"heavy":
+				_react_pose(&"hold", d)
+		&"guard", &"evade", &"hurt":
+			_exch_react(phase, d)
+		_:
+			pass
+
+
+## 폴백 체인(순수): 반응 단계 → 시도할 포즈 이름 순서. 원본 유무는 호출자가 has로 확인한다.
+static func exchange_pose_chain(phase: StringName) -> Array:
+	match phase:
+		&"evade":
+			return [&"evade", &"guard", &"skill3_pose", &"hurt"]
+		&"guard":
+			return [&"guard", &"skill3_pose", &"hurt"]
+		&"hold":
+			return [&"guard", &"skill3_pose"]
+		&"hurt":
+			return [&"hurt"]
+	return []
+
+
+## 체인에서 has.call(state)이 참인 첫 포즈. 없으면 &"".
+static func pick_pose(chain: Array, has: Callable) -> StringName:
+	for s in chain:
+		if has.call(s):
+			return StringName(s)
+	return &""
+
+
+func _exch_windup(kind: StringName, d: float) -> void:
+	var dir := _toward_sign()
+	_xc = {"t": 0.0, "dur": d, "ev": [], "peak": 0.0, "peak_t": 0.0, "dir": dir, "kind": kind}
+	if kind == &"ar":
+		var ht := d * AR_HIT_FRAC
+		_play_swing(d)   # 구간은 교환 전체 길이에 맞춘다(적중 프레임 ≈ 0.55 d, 연출 차 ≈ 30 ms)
+		_xc.peak = AR_LUNGE_PX
+		_xc.peak_t = ht
+		_schedule(ht, func(): _hitstop(HITSTOP_REACT))
+	elif kind == &"clash":
+		var ct := d * CLASH_CONTACT_FRAC
+		_play_swing(ct)
+		_xc.peak = CLASH_BUMP_PX
+		_xc.peak_t = ct
+		_schedule(ct, func(): _on_clash_contact(d, ct))
+		if team == 0:   # 합 스파크는 쌍당 한 번: 팀 0 유닛만 그린다(적과 쌍은 항상 팀이 다르다)
+			for f in CLASH_ROUND_FRACS:
+				_schedule(d * float(f), func(): _add_spark(false))
+	else:
+		_play_swing(d)
+	if view == null and is_inside_tree():
+		var tw := create_tween()
+		tw.tween_property(self, "rotation", 0.08 * dir, 0.06)
+		tw.tween_property(self, "rotation", 0.0, 0.06)
+
+
+func _on_clash_contact(d: float, ct: float) -> void:
+	_hitstop(HITSTOP_CONTACT)
+	_react_pose(&"guard", maxf(d - ct, 0.05))
+	flash = 0.12
+	if team == 0:
+		_add_spark(true)
+
+
+func _exch_react(phase: StringName, d: float) -> void:
+	_react_pose(phase, d)
+	flash = 0.12
+	_hitstop(HITSTOP_REACT)
+	if phase == &"guard":
+		_add_spark(false)
+
+
+## 공격 구간 재생: skill_1 적중 전 0.30 s ~ 적중 후 0.25 s(§5.4). 원본이 없으면 돌진만 남는다(_lunge_body).
+func _play_swing(logic: float) -> void:
+	if view == null:
+		return
+	var nat := view.natural_length(&"skill_1")
+	var h := 0.5 * nat
+	var hs := SpriteLibrary.skill_hit_times(skin_id, 1, star)
+	if not hs.is_empty():
+		h = float(hs[0]) * nat
+	view.play_segment(&"skill_1", h - SEG_PRE, h + SEG_POST, logic)
+
+
+func _react_pose(phase: StringName, d: float) -> void:
+	if view == null:
+		return
+	var pose := pick_pose(exchange_pose_chain(phase), func(s): return view.has_real(s))
+	if pose != &"":
+		view.play_once(pose, d)
+
+
+func _hitstop(dur: float) -> void:
+	if view != null:
+		view.hold(dur)
+
+
+func _schedule(t: float, fn: Callable) -> void:
+	if _xc.is_empty():
+		return
+	var ev: Array = _xc.ev
+	ev.append([t, fn])
+	ev.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+
+
+func _step_exchange_visual(dt: float) -> void:
+	_xc.t = float(_xc.t) + dt
+	var t := float(_xc.t)
+	var ev: Array = _xc.ev
+	while not ev.is_empty() and float(ev[0][0]) <= t:
+		var e: Array = ev.pop_front()
+		(e[1] as Callable).call()
+	if _xc.is_empty():
+		return
+	var dur := float(_xc.dur)
+	var pk := float(_xc.peak)
+	var pt := float(_xc.peak_t)
+	var px := 0.0
+	if pk > 0.0 and pt > 0.0:
+		if t <= pt:
+			px = pk * t / pt
+		else:
+			px = pk * maxf(0.0, 1.0 - (t - pt) / maxf(0.05, dur - pt))
+	var off := Vector2(px * float(_xc.dir), 0.0)
+	if _xc.kind == &"clash":
+		# 합 접촉 밀림(IMPACT_PUSH)은 스프라이트만 민다(발 기준·HUD·칸 위치 유지, §1.5 연출 전용)
+		_lunge_body = Vector2.ZERO
+		if view != null:
+			view.set_nudge(off)
+	else:
+		_lunge_body = off   # AR 돌진은 몸 전체(HUD 포함)가 나아간다
+	if t >= dur:
+		_end_exchange_visual()
+
+
+## 교환 연출을 끝낸다(타임라인 종료 · 쌍 해제). 돌진·밀림을 원위치로 돌린다.
+func _end_exchange_visual() -> void:
+	_xc = {}
+	_lunge_body = Vector2.ZERO
+	if view != null:
+		view.set_nudge(Vector2.ZERO)
+
+
+## 접촉 상대(교전 쌍의 반대편). 중합처럼 쌍이 풀린 경우 null.
+func _engage_partner() -> Unit:
+	if board == null:
+		return null
+	var eng = board.get("engage")
+	if eng == null or not eng.has_method("partner_of"):
+		return null
+	return eng.partner_of(self) as Unit
+
+
+## 상대 쪽 가로 부호(접촉 밀림·돌진 방향). 상대가 없으면 팀 방향(팀 0은 오른쪽).
+func _toward_sign() -> float:
+	var p := _engage_partner()
+	if p != null and absf(p.position.x - position.x) > 0.5:
+		return signf(p.position.x - position.x)
+	return 1.0 if team == 0 else -1.0
+
+
+## 칼날 접촉점(유닛 원점 기준): 두 몸의 중점 위 54 px(§5.5, 0.45 × SKIN_HEIGHT_PX). 상대가 없으면 null.
+func _contact_local() -> Variant:
+	var p := _engage_partner()
+	if p == null:
+		return null
+	return (p.position - position) * 0.5 + Vector2(0.0, -0.45 * SKIN_HEIGHT_PX)
+
+
+func _add_spark(big: bool) -> void:
+	if _fx == null:
+		return
+	var p: Variant = _contact_local()
+	if p == null:
+		return
+	var n := 5 if big else 3
+	var angs: Array = []
+	for i in n:
+		var u := float(i) / float(maxi(1, n - 1))
+		angs.append(-PI * 0.5 + lerpf(-1.2, 1.2, u) + _spark_rng.randf_range(-0.14, 0.14))
+	_sparks.append({"p": p, "age": 0.0, "life": SPARK_BIG_LIFE if big else SPARK_SMALL_LIFE, "big": big, "angs": angs})
+	if _sparks.size() > SPARK_CAP:
+		_sparks.pop_front()
+	_fx.queue_redraw()
+
+
+func _step_sparks(dt: float) -> void:
+	for s in _sparks:
+		s.age = float(s.age) + dt
+	_sparks = _sparks.filter(func(s): return float(s.age) < float(s.life))
+	if _fx != null:
+		_fx.queue_redraw()
+
+
+func _build_fx() -> void:
+	_fx = Node2D.new()
+	_fx.name = "Fx"
+	_fx.z_index = FX_Z
+	add_child(_fx)
+	_fx.draw.connect(_draw_fx)
+
+
+## 선 그리기 스파크(§5.5): 큰 스파크는 금/흰 5줄, 작은 스파크는 흰 3줄. 수명 동안 짧아지고 옅어진다.
+func _draw_fx() -> void:
+	for s in _sparks:
+		var k := clampf(float(s.age) / float(s.life), 0.0, 1.0)
+		var big: bool = s.big
+		var l0 := 8.0 if big else 5.0
+		var l1 := 26.0 if big else 14.0
+		var w := (2.2 if big else 1.6) * (1.0 - k) + 0.4
+		var angs: Array = s.angs
+		for i in angs.size():
+			var dir := Vector2(cos(float(angs[i])), sin(float(angs[i])))
+			var base_col: Color = LimbusTheme.GOLD if (big and i % 2 == 0) else Color(1.0, 1.0, 1.0)
+			var col := Color(base_col.r, base_col.g, base_col.b, 1.0 - k)
+			var len := lerpf(l0, l1, k)
+			_fx.draw_line(s.p + dir * len * 0.35, s.p + dir * len, col, w)
+
+
 # ---------- 비주얼 ----------
 
 func _sinner_color() -> Color:
@@ -920,7 +1280,13 @@ func _draw_skin_hud(cv: CanvasItem) -> void:
 	for i in star:
 		cv.draw_circle(Vector2(-54.0 + float(i) * 7.0, top - 12.0), 2.6, LimbusTheme.GOLD)
 	# SP (이름 오른쪽)
-	cv.draw_circle(Vector2(50, top - 12.0), 6.5, _sp_color())
+	var pulse := clampf(sp_pulse / SP_PULSE_T, 0.0, 1.0)
+	var sp_r := 6.5 * (1.0 + 0.35 * pulse)
+	cv.draw_circle(Vector2(50, top - 12.0), sp_r, _sp_color())
+	if pulse > 0.0:
+		cv.draw_arc(Vector2(50, top - 12.0), sp_r + 3.0 * pulse, 0.0, TAU, 20, LimbusTheme.GOLD, 1.5)
+	if sp >= SP_STAR_BORDER:
+		cv.draw_arc(Vector2(50, top - 12.0), 8.5, 0.0, TAU, 20, LimbusTheme.GOLD, 2.0)
 	cv.draw_string(fnt, Vector2(40, top - 9.0), str(sp), HORIZONTAL_ALIGNMENT_CENTER, 20.0, 8, LimbusTheme.BONE)
 	# 체력 / 마나 바 (발 아래)
 	var hp_ratio := clampf(hp / max_hp, 0.0, 1.0) if max_hp > 0.0 else 0.0
@@ -930,7 +1296,8 @@ func _draw_skin_hud(cv: CanvasItem) -> void:
 	cv.draw_rect(Rect2(-40, bar_y + 6.0, 80, 3), LimbusTheme.PANEL_LIGHT)
 	cv.draw_rect(Rect2(-40, bar_y + 6.0, 80.0 * clampf(mana / max_mana, 0.0, 1.0), 3), LimbusTheme.MANA)
 	# 키워드 칩 줄 (바 밑), 진동 게이지 힌트
-	_draw_chips(cv, fnt, Vector2(-60, bar_y + 11.0))
+	# 칩 줄은 칸 기준 가로 위치(-60)에 고정한다: 교전 쌍의 칩이 서로 겹치지 않는다(HUD 앵커만 절반 따라감).
+	_draw_chips(cv, fnt, Vector2(-60.0 - _hud_rel_x, bar_y + 11.0))
 	_draw_gauge_hint(cv, Vector2(-40, bar_y + 24.0))
 	if state == &"clash":
 		cv.draw_arc(Vector2(0, (top + SKIN_FEET_Y) * 0.5), 46.0, 0.0, TAU, 32, LimbusTheme.GOLD, 2.0)

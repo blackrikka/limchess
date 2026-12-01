@@ -74,7 +74,7 @@ func _free_board(b: BattleBoard) -> void:
 # ---------------------------------------------------------------- 1. 상태 피해는 SP를 깎지 않고, 코인 피해는 SP −2
 
 func _t1_burn_tick_keeps_sp_and_coin_hits_it() -> void:
-	print("[1 status damage keeps SP, coin costs 2]")
+	print("[1 status damage keeps SP, coin costs 1 per action (CLASH_V3 §4.3)]")
 	var b := _board([_setup_entry("lcb_meursault", Vector2i(1, 1))], [_setup_entry("lcb_donquixote", Vector2i(6, 1))])
 	var a: Unit = b.units[0]
 	var d: Unit = b.units[1]
@@ -85,7 +85,9 @@ func _t1_burn_tick_keeps_sp_and_coin_hits_it() -> void:
 	check(d.sp == 0, "burn tick leaves target SP unchanged (sp %d)" % d.sp)
 	check(d.hp < hp0, "burn tick dealt damage (hp %.2f -> %.2f)" % [hp0, d.hp])
 	a.strike(d, _skill(3, 3), true, 1.0, true)
-	check(d.sp == -2, "coin hit costs target 2 SP (sp %d)" % d.sp)
+	check(d.sp == -1, "coin hit costs target 1 SP per attack action, CLASH_V3 §4.3 (sp %d)" % d.sp)
+	a.strike(d, _skill(3, 3), true, 1.0, true, 1, 2)
+	check(d.sp == -1, "second coin of the same action costs no extra SP (sp %d)" % d.sp)
 	_free_board(b)
 
 
