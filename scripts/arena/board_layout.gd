@@ -13,9 +13,9 @@ const BENCH_SIZE := 9
 const BENCH_Z := 3.0
 const BENCH_SPACING := 0.95
 const BENCH_HALF_DEPTH := 0.5
-## 판매 영역(월드 바닥 사각형). 벤치 오른쪽 끝(x ≈ 3.8)보다 바깥쪽.
-const SELL_MIN := Vector3(4.7, 0.0, 2.2)
-const SELL_MAX := Vector3(6.7, 0.0, 3.6)
+## 판매 영역(월드 바닥 사각형): 보드 왼쪽 바깥(화면 왼쪽 아래), 화면 안에 들어오도록 둔다.
+const SELL_MIN := Vector3(-5.6, 0.0, 0.9)
+const SELL_MAX := Vector3(-4.5, 0.0, 2.5)
 ## BattleBoard 픽셀 기준(BoardGrid.CELL_W/H). sim_px_to_world 변환에만 쓴다.
 const SIM_CELL_W := 120.0
 const SIM_CELL_H := 110.0
@@ -105,7 +105,7 @@ static func ground_to_slot(p: Vector3) -> Dictionary:
 	return {"zone": "enemy", "index": c.y * ALLY_COLS + (c.x - ALLY_COLS), "cell": c}
 
 
-## 슬롯 → 바닥 중심 점. zone/index가 잘못되면 Vector3.INF 에 준하는 (NAN 대신 큰 값) 을 주지 않고 원점 대신 null 대신 ZERO를 주면 헷갈리므로 is_valid_slot으로 먼저 확인한다.
+## 슬롯 → 바닥 중심 점. zone/index가 잘못되면 ZERO를 준다. 먼저 is_valid_slot으로 확인한다.
 static func slot_to_ground(zone: String, index: int) -> Vector3:
 	match zone:
 		"board":

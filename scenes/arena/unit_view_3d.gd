@@ -137,7 +137,7 @@ static func _shadow_texture() -> Texture2D:
 	if _tex_cache.has("shadow"):
 		return _tex_cache["shadow"]
 	var g := Gradient.new()
-	g.set_color(0, Color(0.0, 0.0, 0.0, 0.62))
+	g.set_color(0, Color(0.0, 0.0, 0.0, 0.85))
 	g.set_color(1, Color(0.0, 0.0, 0.0, 0.0))
 	var t := GradientTexture2D.new()
 	t.gradient = g

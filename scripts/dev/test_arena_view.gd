@@ -117,6 +117,7 @@ func _b_projection() -> void:
 			ok = false
 			bad += " b%d=%s" % [i, str(sp)]
 	check(ok, "벤치 9칸 중심 투영이 안전 영역 안%s" % bad)
+	check(SAFE.has_point(cam.unproject_position(BoardLayout.sell_center())), "판매 영역 중심 투영이 안전 영역 안")
 	var far := cam.unproject_position(BoardLayout.cell_to_world(Vector2i(0, 0)))
 	var near := cam.unproject_position(BoardLayout.cell_to_world(Vector2i(0, 3)))
 	print("    참고: 먼 줄(0,0) %s, 가까운 줄(0,3) %s, 벤치 중앙 %s" % [str(far), str(near), str(cam.unproject_position(BoardLayout.bench_to_world(4)))])

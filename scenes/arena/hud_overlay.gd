@@ -6,7 +6,7 @@ extends CanvasLayer
 ## 전투 로직은 읽기만 한다. 팝업과 스파크는 숨겨진 BattleBoard 의 _popups 와 Unit 의 _sparks 를 폴링해 다시 그린다.
 
 const LAYER := 10
-const NAME_PT := 11
+const NAME_PT := 10
 const CHIP_W := 30.0
 const CHIP_H := 11.0
 const BAR_W := 80.0
@@ -90,7 +90,7 @@ func _draw_unit(v: UnitView3D) -> void:
 	var feet := camera.screen_of(v.position)
 	if feet.x < 0.0:
 		return
-	var name_str := _display_name(v.uid)
+	var name_str := _short_name(v.uid)
 	var top_m := UnitView3D.UNIT_HEIGHT_M if v.is_skinned() else 1.19
 	var head := camera.screen_of(v.position + Vector3(0.0, top_m, 0.0))
 	var star := v.star
@@ -105,17 +105,18 @@ func _draw_unit(v: UnitView3D) -> void:
 	if head.x >= 0.0:
 		_text_c(head + Vector2(0.0, -6.0), name_str, NAME_PT, LimbusTheme.BONE)
 		for i in star:
-			_canvas.draw_circle(head + Vector2(-26.0 + float(i) * 7.0, -18.0), 2.6, LimbusTheme.GOLD)
+			_canvas.draw_circle(head + Vector2(-22.0 + float(i) * 6.0, -15.0), 2.4, LimbusTheme.GOLD)
 	if u == null:
 		return
 	var alive := bool(u.alive)
 	var fade := clampf(u.modulate.a, 0.0, 1.0)
 	if fade <= 0.01:
 		return
-	var sp_c := head + Vector2(26.0, -18.0)
-	if head.x >= 0.0:
+	var sp_c := head + Vector2(24.0, -15.0)
+	# SP 원은 값이 0이 아니거나 막 오를 때만 그린다(머리 위 잡음 줄이기).
+	if head.x >= 0.0 and (int(u.sp) != 0 or float(u.sp_pulse) > 0.0):
 		var sp_col: Color = LimbusTheme.SP_BLUE if int(u.sp) >= 0 else LimbusTheme.CRIMSON
-		_canvas.draw_circle(sp_c, 6.5, Color(sp_col.r, sp_col.g, sp_col.b, fade))
+		_canvas.draw_circle(sp_c, 6.0, Color(sp_col.r, sp_col.g, sp_col.b, fade))
 		_text_c(sp_c + Vector2(0.0, 3.5), str(int(u.sp)), 9, Color(LimbusTheme.BONE.r, LimbusTheme.BONE.g, LimbusTheme.BONE.b, fade))
 	if alive:
 		var bar_x := feet.x - BAR_W * 0.5
@@ -172,6 +173,16 @@ func _display_name(uid: String) -> String:
 	if d == null:
 		return uid
 	return d.display_name
+
+
+## 머리 위 짧은 이름: 공통 접미 "그레고르"를 떼고 9글자 안으로 줄인다(겹침 방지).
+func _short_name(uid: String) -> String:
+	var n := _display_name(uid).replace("그레고르", "").strip_edges()
+	if n == "":
+		n = _display_name(uid)
+	if n.length() > 9:
+		n = n.substr(0, 8) + "…"
+	return n
 
 
 # ---------- 스파크 · 팝업 ----------

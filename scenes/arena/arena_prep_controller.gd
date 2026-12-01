@@ -37,12 +37,13 @@ const RECT_TIMER: Rect2 = Rect2(1030, 56, 236, 32)
 const RECT_FLASH: Rect2 = Rect2(300, 96, 720, 24)
 const RECT_SYN: Rect2 = Rect2(14, 96, 266, 440)
 const RECT_RIGHT: Rect2 = Rect2(1030, 96, 236, 236)
-const RECT_GIFT: Rect2 = Rect2(1030, 96, 236, 444)
+const RECT_GIFT: Rect2 = Rect2(1030, 96, 236, 432)
 const RECT_SELL: Rect2 = Rect2(14, 546, 266, 36)
 const RECT_INFO: Rect2 = Rect2(14, 590, 266, 122)
-const RECT_SHOP: Rect2 = Rect2(300, 604, 720, 112)
-const RECT_BUTTONS: Rect2 = Rect2(1030, 556, 236, 160)
-const SHOP_CARD_SIZE: Vector2 = Vector2(136, 112)
+## 상점은 3D 벤치(화면 y≈545..605) 아래에 둔다. 벤치가 가려지지 않게 y 612 시작.
+const RECT_SHOP: Rect2 = Rect2(300, 612, 720, 100)
+const RECT_BUTTONS: Rect2 = Rect2(1030, 540, 236, 172)
+const SHOP_CARD_SIZE: Vector2 = Vector2(136, 100)
 
 ## 외부 연결
 var view: Node = null
@@ -724,23 +725,18 @@ func _build() -> void:
 	_badges.controller = self
 	add_child(_badges)
 
-	# 우하단 버튼 블록
+	# 우측 하단 버튼 열(전폭 한 줄씩: 가로 overflow 방지)
 	var btns := VBoxContainer.new()
 	btns.position = RECT_BUTTONS.position
 	btns.size = RECT_BUTTONS.size
-	btns.add_theme_constant_override("separation", 6)
+	btns.add_theme_constant_override("separation", 4)
 	add_child(btns)
-	var row1 := HBoxContainer.new()
-	row1.add_theme_constant_override("separation", 6)
-	btns.add_child(row1)
-	_reroll_btn = _mk_button(row1, LimbusTheme.GOLD, _on_reroll)
-	_xp_btn = _mk_button(row1, LimbusTheme.GOLD, _on_xp)
-	var row2 := HBoxContainer.new()
-	row2.add_theme_constant_override("separation", 6)
-	btns.add_child(row2)
-	_lock_btn = _mk_button(row2, LimbusTheme.SP_BLUE, _on_lock)
-	_gift_btn = _mk_button(row2, LimbusTheme.GOLD, _on_gift_toggle)
+	_reroll_btn = _mk_button(btns, LimbusTheme.GOLD, _on_reroll)
+	_xp_btn = _mk_button(btns, LimbusTheme.GOLD, _on_xp)
+	_lock_btn = _mk_button(btns, LimbusTheme.SP_BLUE, _on_lock)
+	_gift_btn = _mk_button(btns, LimbusTheme.GOLD, _on_gift_toggle)
 	_start_btn = LimbusTheme.make_button("전투 개시 BATTLE", LimbusTheme.CRIMSON)
+	_start_btn.custom_minimum_size = Vector2(0, 40)
 	_start_btn.pressed.connect(func() -> void: start_battle(false))
 	btns.add_child(_start_btn)
 
@@ -756,12 +752,12 @@ func _build() -> void:
 	add_child(_route_modal)
 
 
-func _mk_button(row: HBoxContainer, accent: Color, cb: Callable) -> Button:
+func _mk_button(box: VBoxContainer, accent: Color, cb: Callable) -> Button:
 	var b := LimbusTheme.make_button("", accent)
-	b.custom_minimum_size = Vector2(0, 34)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, 28)
+	b.add_theme_font_size_override("font_size", 13)
 	b.pressed.connect(cb)
-	row.add_child(b)
+	box.add_child(b)
 	return b
 
 
