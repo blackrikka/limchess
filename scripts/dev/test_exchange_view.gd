@@ -279,8 +279,8 @@ func _t8_sparks_on_contact_and_sp_pulse() -> void:
 				"접촉 스파크는 팀 0 유닛만 그린다 (팀0 %d / 팀1 %d)" % [ua._sparks.size(), ub._sparks.size()])
 		if not ua._sparks.is_empty():
 			var sp0: Vector2 = ua._sparks[0].p
-			check(absf(sp0.x) < 60.0 and absf(sp0.y + 54.0) < 1.0,
-					"스파크 위치 = 두 몸의 중점 위 54 px (측정 %.1f, %.1f)" % [sp0.x, sp0.y])
+			check(absf(sp0.x) < 60.0 and absf(sp0.y + Unit.CHEST_Y_FRAC * Unit.SKIN_HEIGHT_PX) < 1.0,
+					"스파크 위치 = 두 몸의 중점, 가슴 높이 (측정 %.1f, %.1f)" % [sp0.x, sp0.y])
 	var u := _unit_of(b, 0)
 	u.add_sp(3)
 	check(absf(u.sp_pulse - Unit.SP_PULSE_T) < 0.001, "SP 증가 → 링 맥동 %.2f s" % Unit.SP_PULSE_T)

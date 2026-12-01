@@ -339,6 +339,8 @@ func step(delta: float) -> void:
 	for u in _tick_order():
 		if is_instance_valid(u) and u.alive:
 			u.tick(dt)
+	if engage != null:
+		engage.refresh_facing()
 	flush_effects()
 	tick_synergy(dt)
 	_check_end()

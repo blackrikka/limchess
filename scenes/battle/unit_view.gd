@@ -37,9 +37,13 @@ const HITSTOP_CONTACT := 0.05        ## CLASH 접촉 히트스톱(50 ms)
 const SEG_PRE := 0.30                ## 적중 전 구간(자연 초, §5.4)
 const SEG_POST := 0.25               ## 적중 후 구간(자연 초, §5.4)
 const FX_Z := 25                     ## 스파크 노드의 상대 z(같은 행 위·다음 행 아래)
-const SPARK_BIG_LIFE := 0.14
-const SPARK_SMALL_LIFE := 0.09
-const SPARK_CAP := 6                 ## 동시 스파크 상한(R2)
+const SPARK_BIG_LIFE := 0.3          ## 대형 스파크 수명(전투 시간, CV-3 보정: 0.25~0.35 s)
+const SPARK_SMALL_LIFE := 0.25
+const SPARK_CAP := 12                ## 동시 스파크 상한(R2)
+const CHEST_Y_FRAC := 0.55           ## 스파크 접촉점 높이(발 기준, 스킨 높이 비율): 가슴 높이
+## 바라보기(facing): 상대 시각 x - 자기 시각 x 의 부호로 정한다(§facing_step). 데드존 안에서는 유지.
+const FACE_DEAD := 8.0               ## px: |dx| 이하이면 방향을 바꾸지 않는다
+const FACE_LOCK := 0.2               ## 전투 시간 s: 교전 밖에서 방향을 바꾼 뒤 다시 바꾸지 못하는 시간
 
 ## 전투 배율 (KEYWORD_DESIGN §1.5, §3, §2.x)
 const STAGGER_VULN_MULT := 1.25      # X2 경직 취약: 경직·기절 대상이 받는 코인 피해
@@ -139,6 +143,9 @@ var skin_id := ""
 var view: UnitSprite = null
 var _hud: Node2D = null      # 스킨 유닛의 HUD(바·칩·이름). 스프라이트보다 위에 그리려고 자식 노드로 둔다.
 var _lunge_proc := false     # 스킬 gif가 없을 때: 이동 포즈 + 절차적 돌진
+## 바라보는 방향(true = 오른쪽). 팀이 아니라 현재 상대 쪽을 본다(_update_facing). 기본은 팀 0 오른쪽·팀 1 왼쪽.
+var face_right := true
+var _face_lock := 0.0       # 방향 전환 잠금 잔여(전투 시간, 교전 밖에서만 쓴다)
 
 # 교전 접촉 · 교환 연출(CV-3). 몸(position) = 칸 중심 + engage_offset + 밀림 + 넉백 잔여. 논리 칸은 건드리지 않는다.
 var engage_offset := Vector2.ZERO   ## 접촉 오프셋(EngageManager.set_engage_offset이 매 스텝 설정, px)
@@ -165,6 +172,8 @@ func setup(unit_data: UnitData, star_level: int, team_id: int, gift_list: Array,
 	data = unit_data
 	star = clampi(star_level, 1, 3)
 	team = team_id
+	face_right = team == 0
+	_face_lock = 0.0
 	gifts = gift_list.duplicate()
 	alive = true
 	sp = 0
@@ -293,8 +302,8 @@ func _build_skin() -> void:
 	view = UnitSprite.new()
 	view.name = "Skin"
 	add_child(view)
-	# 원본은 오른쪽을 본다(SKIN_NATIVE_FACES_RIGHT). 아군은 그대로, 적은 반전.
-	var right := (team == 0) == SKIN_NATIVE_FACES_RIGHT
+	# 원본은 오른쪽을 본다(SKIN_NATIVE_FACES_RIGHT). 방향은 face_right(현재 상대 쪽)로 정한다.
+	var right := face_right == SKIN_NATIVE_FACES_RIGHT
 	if not view.setup(skin_id, star, right, SKIN_HEIGHT_PX):
 		view.queue_free()
 		view = null
@@ -395,7 +404,7 @@ func _sync_skin(delta: float) -> void:
 	var acting := state == &"skill" or state == &"attack" or state == &"clash"
 	z_index = visual_cell.y * ROW_Z + (CASTER_Z if acting else 0)
 	var proc := _lunge_proc and alive and (state == &"skill" or state == &"attack")
-	view.set_lunge(lunge * (1.0 if team == 0 else -1.0) if proc else 0.0)
+	view.set_lunge(lunge * _face_sign() if proc else 0.0)
 	view.advance(delta)
 	if _hud != null:
 		_hud.queue_redraw()
@@ -409,6 +418,71 @@ func _clash_recoil() -> void:
 	if SpriteLibrary.has_real_state(skin_id, "counter", star) and view.play_once(&"counter", UnitSprite.COUNTER_TIME):
 		return
 	view.play_once(&"hurt", UnitSprite.HURT_TIME)
+
+
+# ---------- 바라보기 (facing) ----------
+
+## 순수 규칙(테스트 가능). cur_right: 현재 방향, dx: 상대 시각 x - 자기 시각 x, lock: 전환 잠금 잔여,
+## engaged: 교전 쌍 안이면 true(잠금 없이 즉시 상대를 본다). 반환 [새 방향(bool), 새 잠금(float)].
+## - |dx| <= FACE_DEAD 이면 방향 유지(데드존). 잠금은 매 호출 dt만큼 줄어든다.
+## - 교전 밖: 잠금이 남아 있으면 유지, 바꾸면 잠금 FACE_LOCK을 건다.
+static func facing_step(cur_right: bool, dx: float, lock: float, dt: float, engaged: bool) -> Array:
+	var l := maxf(0.0, lock - maxf(dt, 0.0))
+	# 교전 쌍 안은 데드존 없이 부호를 따른다(쌍의 두 유닛은 항상 서로 마주 봐야 한다). dx == 0 이면 유지.
+	if engaged:
+		if dx == 0.0 or (dx > 0.0) == cur_right:
+			return [cur_right, l]
+		return [dx > 0.0, 0.0]
+	if absf(dx) <= FACE_DEAD:
+		return [cur_right, l]
+	var want := dx > 0.0
+	if want == cur_right:
+		return [cur_right, l]
+	if l > 0.0:
+		return [cur_right, l]
+	return [want, FACE_LOCK]
+
+
+## 바라보는 상대: 교전 상대 > 현재 타겟 > 가장 가까운 적. 없으면 null.
+func _facing_opponent() -> Unit:
+	var p := _engage_partner()
+	if p != null:
+		return p
+	if target_valid():
+		return target
+	if board != null and board.has_method("find_nearest_enemy"):
+		return board.find_nearest_enemy(self)
+	return null
+
+
+## 매 전투 스텝: 상대 쪽으로 방향을 맞춘다. 교전 중이면 쌍 상대를 본다.
+func _update_facing(dt: float) -> void:
+	var opp := _facing_opponent()
+	if opp == null or not is_instance_valid(opp):
+		_face_lock = maxf(0.0, _face_lock - dt)
+		return
+	var engaged := _engage_partner() != null
+	var r := facing_step(face_right, opp.position.x - position.x, _face_lock, dt, engaged)
+	_face_lock = float(r[1])
+	if bool(r[0]) != face_right:
+		face_right = bool(r[0])
+		_apply_facing()
+
+
+## 교전 쌍 방향을 지금 위치에 맞춘다(스텝 끝, 모든 유닛 tick 이후 EngageManager.refresh_facing이 부른다).
+func face_now() -> void:
+	_update_facing(0.0)
+
+
+func _apply_facing() -> void:
+	if view != null:
+		view.set_facing(face_right)
+	queue_redraw()
+
+
+## 방향 부호(+1 오른쪽 / -1 왼쪽). 돌진·넉백·접촉 밀림은 팀이 아니라 이 값으로 정한다.
+func _face_sign() -> float:
+	return 1.0 if face_right else -1.0
 
 
 # ---------- 위치 ----------
@@ -456,7 +530,7 @@ func knockback_from(src: Unit) -> void:
 	var grid: BoardGrid = board.grid
 	var d := Vector2i(signi(cell.x - src.cell.x), signi(cell.y - src.cell.y))
 	if d == Vector2i.ZERO:
-		d = Vector2i(-1 if team == 0 else 1, 0)
+		d = Vector2i(-1 if face_right else 1, 0)   # 같은 칸: 바라보는 방향의 반대로 민다
 	var nc := cell + d
 	if not grid.in_bounds(nc) or not grid.units_at(nc).is_empty():
 		return
@@ -485,6 +559,7 @@ func tick(dt: float) -> void:
 	status.tick(dt)
 	if not alive:
 		return
+	_update_facing(dt)
 	_tick_visual(dt)
 	machine.update(dt)
 
@@ -914,6 +989,14 @@ func popup_anchor() -> Vector2:
 
 # ---------- 교전 접촉 · 교환 연출 (CV-3, CLASH_V3 §1.5 · §5) ----------
 
+## 접촉 계산용 몸 폭(px, 스킨 높이 기준 아이들 인물 폭). 스킨이 없으면 0(EngageRules가 기본 미끄러짐을 쓴다).
+func contact_width() -> float:
+	if view == null or skin_id.is_empty():
+		return 0.0
+	var r := SpriteLibrary.get_figure_rect(skin_id, SKIN_HEIGHT_PX, star)
+	return r.size.x if r.size.x > 0.0 else 0.0
+
+
 ## EngageManager가 매 스텝 부른다(쌍 복귀 중에는 배율 e가 실린 오프셋). 칸 데이터는 바꾸지 않는다.
 ## 해제 시 ZERO를 주면 칸 중심으로 돌아간다(EngageManager._finish_pair / cancel_all).
 func set_engage_offset(v: Vector2, nudge: Vector2 = Vector2.ZERO) -> void:
@@ -1120,39 +1203,43 @@ func _engage_partner() -> Unit:
 	return eng.partner_of(self) as Unit
 
 
-## 상대 쪽 가로 부호(접촉 밀림·돌진 방향). 상대가 없으면 팀 방향(팀 0은 오른쪽).
+## 상대 쪽 가로 부호(접촉 밀림·돌진 방향). 상대가 없으면 바라보는 방향.
 func _toward_sign() -> float:
 	var p := _engage_partner()
 	if p != null and absf(p.position.x - position.x) > 0.5:
 		return signf(p.position.x - position.x)
-	return 1.0 if team == 0 else -1.0
+	return _face_sign()
 
 
-## 칼날 접촉점(유닛 원점 기준): 두 몸의 중점 위 54 px(§5.5, 0.45 × SKIN_HEIGHT_PX). 상대가 없으면 null.
+## 칼날 접촉점(유닛 원점 기준): 두 몸의 중점, 가슴 높이(CHEST_Y_FRAC × SKIN_HEIGHT_PX 위). 상대가 없으면 null.
+## 두 유닛이 같은 중점을 계산하므로 쌍의 스파크 위치는 일치한다(상대 쪽 기준 좌표를 뺀 값).
 func _contact_local() -> Variant:
 	var p := _engage_partner()
 	if p == null:
 		return null
-	return (p.position - position) * 0.5 + Vector2(0.0, -0.45 * SKIN_HEIGHT_PX)
+	return (p.position - position) * 0.5 + Vector2(0.0, -CHEST_Y_FRAC * SKIN_HEIGHT_PX)
 
 
+## 스파크 한 번 추가. big: 8줄(금·흰 교대) + 섬광 원반, 수명 SPARK_BIG_LIFE. small: 6줄, 수명 SPARK_SMALL_LIFE.
+## 각도는 전 방향(360°)을 고르게 나눈 뒤 fx_rng가 살짝 흔든다(게임 RNG 미사용).
 func _add_spark(big: bool) -> void:
 	if _fx == null:
 		return
 	var p: Variant = _contact_local()
 	if p == null:
 		return
-	var n := 5 if big else 3
+	var n := 8 if big else 6
 	var angs: Array = []
+	var phase := _spark_rng.randf_range(0.0, TAU)
 	for i in n:
-		var u := float(i) / float(maxi(1, n - 1))
-		angs.append(-PI * 0.5 + lerpf(-1.2, 1.2, u) + _spark_rng.randf_range(-0.14, 0.14))
+		angs.append(phase + TAU * float(i) / float(n) + _spark_rng.randf_range(-0.18, 0.18))
 	_sparks.append({"p": p, "age": 0.0, "life": SPARK_BIG_LIFE if big else SPARK_SMALL_LIFE, "big": big, "angs": angs})
 	if _sparks.size() > SPARK_CAP:
 		_sparks.pop_front()
 	_fx.queue_redraw()
 
 
+## 스파크 시간 진행. 수명을 넘긴 스파크는 제거한다(life는 전투 시간).
 func _step_sparks(dt: float) -> void:
 	for s in _sparks:
 		s.age = float(s.age) + dt
@@ -1174,16 +1261,22 @@ func _draw_fx() -> void:
 	for s in _sparks:
 		var k := clampf(float(s.age) / float(s.life), 0.0, 1.0)
 		var big: bool = s.big
-		var l0 := 8.0 if big else 5.0
-		var l1 := 26.0 if big else 14.0
-		var w := (2.2 if big else 1.6) * (1.0 - k) + 0.4
+		var p: Vector2 = s.p
+		# 섬광 원반: 처음 밝고 빨리 줄어든다(접촉 순간이 가장 밝다).
+		var flash_k := clampf(1.0 - k * 2.5, 0.0, 1.0)
+		if flash_k > 0.0:
+			var fr := lerpf(14.0, 6.0, k) if big else lerpf(8.0, 4.0, k)
+			_fx.draw_circle(p, fr, Color(1.0, 0.97, 0.8, 0.9 * flash_k))
+		var l0 := 10.0 if big else 6.0
+		var l1 := 40.0 if big else 22.0
+		var w := (3.0 if big else 2.0) * (1.0 - k) + 0.6
 		var angs: Array = s.angs
 		for i in angs.size():
 			var dir := Vector2(cos(float(angs[i])), sin(float(angs[i])))
-			var base_col: Color = LimbusTheme.GOLD if (big and i % 2 == 0) else Color(1.0, 1.0, 1.0)
+			var base_col: Color = LimbusTheme.GOLD if (i % 2 == 0) else Color(1.0, 1.0, 1.0)
 			var col := Color(base_col.r, base_col.g, base_col.b, 1.0 - k)
 			var len := lerpf(l0, l1, k)
-			_fx.draw_line(s.p + dir * len * 0.35, s.p + dir * len, col, w)
+			_fx.draw_line(p + dir * len * 0.3, p + dir * len, col, w)
 
 
 # ---------- 비주얼 ----------
@@ -1220,13 +1313,13 @@ func _draw() -> void:
 		return  # 스킨 유닛의 HUD는 _hud 자식이 그린다(스프라이트 위 z).
 	var fnt: Font = ThemeDB.fallback_font
 	var col := _sinner_color()
-	var flip := team == 1
+	var mirror := not face_right   # 바라보는 방향(상대 쪽)으로 기울임을 맞춘다
 	# 플레이트는 칸(120x110) 안쪽 상단에 둔다. 이름은 플레이트 안에만 그리고, 칩 줄은 플레이트 아래 한 번만 그린다.
 	var plate := Rect2(-40, -46, 80, 62)
 
-	# 적은 좌우 반전 + 붉은 외곽선
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0 if flip else 1.0, 1.0))
-	LimbusTheme.draw_slanted_rect(self, plate, LimbusTheme.PANEL, LimbusTheme.CRIMSON if flip else col, 10.0)
+	# 방향 반전 + 팀 색 외곽선(적은 붉은색)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(-1.0 if mirror else 1.0, 1.0))
+	LimbusTheme.draw_slanted_rect(self, plate, LimbusTheme.PANEL, LimbusTheme.CRIMSON if team == 1 else col, 10.0)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	if flash > 0.0:

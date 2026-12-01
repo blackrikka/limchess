@@ -32,6 +32,8 @@ const SLIDE_Y := 22.0                    # (CELL_H - 66) / 2
 const SAME_COL_SIDESTEP := 10.0
 const MIN_SEP := 56.0
 const MIN_SEP_PARTNER := 48.0
+const BODY_GAP := 12.0                   # 몸 폭 기준 접촉 간격(px, 목표 8~16)
+const SLIDE_MAX_X := 48.0                # 유닛당 x 미끄러짐 상한(0.4 칸)
 
 # --- 연출 시간 (전투 시간, s) ---
 const ENGAGE_IN := 0.18
@@ -73,6 +75,36 @@ static func contact_offsets(ca: Vector2i, cb: Vector2i, team_a: int) -> Array:
 		var side := -SAME_COL_SIDESTEP if team_a == 0 else SAME_COL_SIDESTEP
 		a = Vector2(side, SLIDE_Y * signf(dy))
 	return [a, -a]
+
+
+## 몸 폭 기준 접촉 오프셋(CV-3 보정, CLASH_V3 §1.5). wa, wb = 두 아이들 인물 폭(px, 0이면 contact_offsets와 같다).
+## 목표: 두 몸 사이 간격 BODY_GAP (두 몸 중심 거리 − 폭 합/2 = BODY_GAP)이 되도록 칸 안에서 미끄러뜨린다.
+## 인접 칸 중심 거리는 CELL_W이므로 유닛당 미끄러짐 sx = (CELL_W − (wa+wb)/2 − BODY_GAP)/2, [0, SLIDE_MAX_X]로 자른다.
+## 두 몸이 칸보다 넓으면(sx가 0으로 잘림) 간격은 BODY_GAP보다 작아질 수 있다(허용: 겹침은 칼날 교차 수준).
+## 같은 열(dx=0)이면 x 비켜섬을 같은 기준(절반 간격)으로 키우고, 같은 상한을 쓴다.
+static func contact_offsets_w(ca: Vector2i, cb: Vector2i, team_a: int, wa: float, wb: float) -> Array:
+	if wa <= 0.0 or wb <= 0.0:
+		return contact_offsets(ca, cb, team_a)
+	var dx := cb.x - ca.x
+	var dy := cb.y - ca.y
+	if maxi(absi(dx), absi(dy)) != 1:
+		return [Vector2.ZERO, Vector2.ZERO]
+	var half_need := ((wa + wb) * 0.5 + BODY_GAP) * 0.5
+	var sx := clampf(CELL_W * 0.5 - half_need, 0.0, SLIDE_MAX_X)
+	var a := Vector2.ZERO
+	if dx != 0 and dy != 0:
+		a = Vector2(sx * signf(dx), SLIDE_Y * signf(dy))
+	elif dx != 0:
+		a = Vector2(sx * signf(dx), 0.0)
+	else:
+		var side := clampf(maxf(SAME_COL_SIDESTEP, half_need), 0.0, SLIDE_MAX_X)
+		a = Vector2(-side if team_a == 0 else side, SLIDE_Y * signf(dy))
+	return [a, -a]
+
+
+## 몸 폭 기준 간격 측정(테스트·검산): 두 몸 중심 거리 − 폭 합/2. 같은 행 인접 쌍 기준.
+static func body_gap(wa: float, wb: float, sx: float) -> float:
+	return (CELL_W - 2.0 * sx) - (wa + wb) * 0.5
 
 
 ## 거리 기준 교전 종류. 사거리 조건은 호출자 책임.

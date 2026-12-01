@@ -94,6 +94,16 @@ func update(dt: float) -> void:
 		_apply_visual(p)
 
 
+## 스텝 끝(모든 유닛 tick 이후) 교전 쌍의 바라보기를 맞춘다. tick 중 돌진·넉백으로 상대 x가 바뀌어도 이번 스텝에 반영한다.
+func refresh_facing() -> void:
+	for p in pairs:
+		if p.returning:
+			continue
+		for x in [p.a, p.b]:
+			if _alive(x) and x.has_method("face_now"):
+				x.face_now()
+
+
 # ---------------------------------------------------------------- 조회 · 외부 훅
 
 func is_engaged(u: Variant) -> bool:
@@ -193,7 +203,9 @@ func _form(u, v, kind: StringName) -> void:
 	p.a = u
 	p.b = v
 	p.key = _pair_key(u, v)
-	var offs: Array = EngageRules.contact_offsets(u.cell, v.cell, int(u.team))
+	var wa: float = u.contact_width() if u.has_method("contact_width") else 0.0
+	var wb: float = v.contact_width() if v.has_method("contact_width") else 0.0
+	var offs: Array = EngageRules.contact_offsets_w(u.cell, v.cell, int(u.team), wa, wb)
 	p.off_a = offs[0]
 	p.off_b = offs[1]
 	p.meter = 1.0
