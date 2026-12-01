@@ -254,6 +254,43 @@ func _d_mirror() -> void:
 	print("    참고: 240프레임 후 오른쪽을 보는 적 %d명(교전 중 방향 전환)" % enemy_right)
 	_arena.detach_sim()
 	await get_tree().process_frame
+	await _d_full_battle()
+
+
+## §5.5 C-⑥: 숨긴 BattleBoard 3배속 전투가 battle_finished 까지 가고, 매 프레임 뷰 위치가 sim_px_to_world(unit.position) 와 같다.
+func _d_full_battle() -> void:
+	var sim := BattleBoard.new()
+	sim.speed_scale = 3.0
+	_arena.attach_sim(sim)
+	var finished := [false]
+	sim.battle_finished.connect(func(_w): finished[0] = true)
+	sim.start([
+		{"unit_id": "liu_gregor", "star": 1, "gifts": [], "cell": Vector2i(0, 1)},
+		{"unit_id": "lcb_gregor", "star": 1, "gifts": [], "cell": Vector2i(1, 2)},
+	], [
+		{"unit_id": "monster_hound", "star": 1, "gifts": [], "cell": Vector2i(5, 1)},
+		{"unit_id": "monster_hound", "star": 1, "gifts": [], "cell": Vector2i(6, 2)},
+	], {})
+	var bad := 0
+	var frames := 0
+	var views := 0
+	while frames < 4000 and not finished[0]:
+		await get_tree().process_frame
+		frames += 1
+		_arena.board_view._process(0.0)
+		for u in sim.all_units:
+			if not is_instance_valid(u):
+				continue
+			var v := _find_view(u)
+			if v == null:
+				continue
+			views += 1
+			if v.position.distance_to(BoardLayout.sim_px_to_world(u.position)) > 0.0005:
+				bad += 1
+	check(finished[0], "3배속 전투가 battle_finished 까지 진행 (프레임 %d, 경과 %.1f s 전투 시간)" % [frames, sim.elapsed])
+	check(bad == 0, "전투 전 구간 매 프레임 뷰 위치 = sim_px_to_world (관측 %d, 어긋남 %d)" % [views, bad])
+	_arena.detach_sim()
+	await get_tree().process_frame
 
 
 func _find_view(u: Unit) -> UnitView3D:

@@ -103,7 +103,7 @@ func _draw_unit(v: UnitView3D) -> void:
 			_text_c(mid + Vector2(0.0, 10.0), initial, 30, team_col)
 	# 이름(머리 위)과 별·SP
 	if head.x >= 0.0:
-		_text_c(head + Vector2(0.0, -6.0), name_str, NAME_PT, LimbusTheme.BONE)
+		_text_c(head + Vector2(0.0, -6.0), name_str, NAME_PT, LimbusTheme.BONE, true)
 		for i in star:
 			_canvas.draw_circle(head + Vector2(-22.0 + float(i) * 6.0, -15.0), 2.4, LimbusTheme.GOLD)
 	if u == null:
@@ -268,9 +268,12 @@ func _draw_world_pop(p: Dictionary) -> void:
 	_canvas.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(c.r, c.g, c.b, a))
 
 
-func _text_c(at: Vector2, text: String, size: int, col: Color) -> void:
+func _text_c(at: Vector2, text: String, size: int, col: Color, backing := false) -> void:
 	if text == "":
 		return
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	if backing:
+		# 이름표 뒤 반투명 바탕: 겹치는 유닛 이름도 읽히게 한다.
+		_canvas.draw_rect(Rect2(at.x - w * 0.5 - 3.0, at.y - float(size) - 2.0, w + 6.0, float(size) + 6.0), Color(0, 0, 0, 0.5))
 	_canvas.draw_string_outline(font, Vector2(at.x - w * 0.5, at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 3, Color(0, 0, 0, 0.85))
 	_canvas.draw_string(font, Vector2(at.x - w * 0.5, at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)

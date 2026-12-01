@@ -25,7 +25,6 @@ var skin_id := ""
 var sprite: AnimatedSprite3D = null
 var plate: Sprite3D = null
 var shadow: MeshInstance3D = null
-var sprite_outline: Sprite3D = null   ## 선택 표시(준비 단계 드래그 대상 등)
 
 var _dragging := false
 var _anim := ""
@@ -275,11 +274,6 @@ func px_local_to_world(p: Vector2) -> Vector3:
 ## 키 높이(m). HudOverlay와 피킹이 같은 값을 쓴다.
 static func body_height_m() -> float:
 	return UNIT_HEIGHT_M
-
-
-## 몸 영역(3D → 근사): 발 기준 위로 UNIT_HEIGHT_M, 반폭 0.5 m.
-func body_aabb_local() -> AABB:
-	return AABB(Vector3(-0.5, 0.0, -0.1), Vector3(1.0, UNIT_HEIGHT_M, 0.2))
 
 
 ## 테스트용: 스프라이트 노드의 발 기준 바닥/높이(로컬 y, m). 스킨이 없으면 플레이트.

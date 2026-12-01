@@ -8,7 +8,6 @@ extends BoardView
 
 const BODY_HALF_W := 36.0       ## px: 피킹용 몸 사각형 반폭
 const HIGHLIGHT_Y := 0.006
-const ANIM_FREE_PAD := 2        ## 사용하지 않는 하이라이트 쿼드 풀 여유
 
 var camera: ArenaCamera = null
 var units_root: Node3D = null
