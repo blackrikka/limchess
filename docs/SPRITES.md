@@ -397,6 +397,7 @@ assets/sprites/
 
 수동 보정 (`tools/persona_map.json`, persona 행에 씀):
 - `state_scale`: `{"skill_1": 1.2, "move": 0.9, ...}` 처럼 상태별 배율을 곱합니다(검사 후 필요한 것만). 임포트 후 `display_scale`에 반영됩니다.
+- `state_scale_by_form`: `{"1": {...}, "2": {...}, "3": {...}}` 처럼 폼(I/II/III)별로 상태 배율을 곱합니다. 폼마다 원본 캔버스·이펙트 크기가 달라 persona 전체 배율로는 맞지 않을 때 씁니다 (예: 라만차랜드 이발사 오티스). persona 전체 `state_scale`을 먼저 곱하고, 그 위에 해당 폼 값을 곱합니다.
 - `figure_height_px`: 측정한 idle 몸 높이가 실제와 다를 때, 실제 idle 몸 높이(저장 px)를 적으면 기준값(`scale_ref_height`)이 그 값으로 바뀌어 idle이 목표 높이로 맞습니다.
 
 검증 도구:
@@ -419,8 +420,10 @@ assets/sprites/
 
 ## 알려진 한계
 
-- `lcb_heathcliff` 기본 세트에는 스킬 gif(skill_1..3)가 없고 `lcb_heathcliff__remember` 변형에만 있습니다. 기본 외형을 바꿀지(`default_variant`) 결정이 필요합니다. 지금은 스킬 상태가 절차적 폴백입니다.
-- 오티스 III 폼의 skill_2는 같은 persona 오버라이드를 쓰므로 측정 배율이 약 -10 % (허용 ±12 % 안)입니다. 폼별 오버라이드는 지원하지 않습니다.
+- `lcb_heathcliff`: 기본 세트에는 스킬 gif가 없어서 `default_variant: "remember"`로 `lcb_heathcliff__remember`를 기본 외형으로 씁니다. 이 변형에는 `dead`가 없어 기본 세트의 `dead`를 씁니다 (폴백). skill_2/skill_3는 몸 높이 맞춤용으로 `state_scale` 1.16/1.19가 들어 있습니다.
+- 오티스(이발사): 폼별 `state_scale_by_form`으로 스킬 1~3의 발·몸 높이를 idle과 맞춥니다. 세 폼 모두 스킬 그림의 캐릭터 높이 비가 idle의 1.00입니다. 폼 III의 skill_3는 배율이 약 5.2라 원본 이펙트(붉은 칼날)도 같이 커 보입니다 (원본 그림의 이펙트 크기).
+- `w_faust`: skill_3 배율 1.28 (`state_scale`). skill_1 중간 프레임의 흐림·휘두름 이펙트는 원본 그림입니다.
+- 독립 측정 도구(`sprite_size_measure.py`)는 스킬 프레임의 알파 픽셀에 이펙트가 섞여 스킬 몸 높이를 크게 잡습니다 (오티스 스킬 약 215 px, 실제 캐릭터 약 120 px). 위의 캐릭터 높이 비(`figure` 기준)와 시트 육안 확인을 기준으로 합니다.
 - `skill_3b`(스킬 3의 두 번째 부분)는 스프라이트 상태로만 저장합니다. 전투 뷰가 `skill_3` 뒤에 이어 재생하도록 연결하지 않았습니다 (`has_animation("skill_3b")`로 확인 가능).
 - `Skill3_Enhanced_Attack_Sprite.png`는 무시합니다 (이름이 `skill3_pose`와 겹칩니다).
 - 스킬 히트 프레임 휴리스틱은 근사치입니다 (돈키호테 팩 일부는 두 개 이상의 타격이 한 장면에 몰려 있습니다).

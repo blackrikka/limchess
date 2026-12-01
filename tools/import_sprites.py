@@ -689,7 +689,11 @@ def write_set(out_root: Path, base: str, forms: dict, cache: dict, scale: float,
         own_ref[f] = ref
         fix_fh = float(info.get("figure_height_px") or 0.0)
         scale_ref = fix_fh if fix_fh > 0.0 else ref
+        # persona-wide 'state_scale' first, then 'state_scale_by_form' {"1"|"2"|"3": {...}} for this form
+        # (per-form multipliers, applied on top of the persona-wide ones; see docs/SPRITES.md)
         overrides = {str(k): float(v) for k, v in (info.get("state_scale") or {}).items()}
+        for k, v in ((info.get("state_scale_by_form") or {}).get(str(f)) or {}).items():
+            overrides[str(k)] = overrides.get(str(k), 1.0) * float(v)
         for name, e in pending.items():
             if name in NO_FIGURE_SCALE:
                 s_state = 1.0  # a lying figure keeps the idle scale
@@ -873,7 +877,9 @@ def main() -> int:
                 info = {"sinner": entry.get("sinner", ""), "unit_id": entry.get("unit_id"),
                         "note": entry.get("note", ""), "default_variant": entry.get("default_variant", ""),
                         "variant_by_star": entry.get("variant_by_star", {}),
-                        "state_scale": entry.get("state_scale", {}), "figure_height_px": entry.get("figure_height_px")}
+                        "state_scale": entry.get("state_scale", {}),
+                        "state_scale_by_form": entry.get("state_scale_by_form", {}),
+                        "figure_height_px": entry.get("figure_height_px")}
             else:
                 key = auto_key(name)
                 base, n = key, 2

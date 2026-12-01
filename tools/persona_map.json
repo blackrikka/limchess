@@ -1016,10 +1016,24 @@
     "persona_key": "otis_barber",
     "sinner": "otis",
     "unit_id": "otis_barber",
-    "note": "player unit (explicit mapping, generated)",
-    "state_scale": {
-      "skill_1": 0.58,
-      "skill_2": 0.61
+    "note": "player unit (explicit mapping, generated); 3 forms; skill figures measured by figure height (idle fig / skill fig), so skill_1..3 use state_scale_by_form per form (no persona-wide skill override)",
+    "state_scale": {},
+    "state_scale_by_form": {
+      "1": {
+        "skill_1": 1.05,
+        "skill_2": 1.07,
+        "skill_3": 1.82
+      },
+      "2": {
+        "skill_1": 1.035,
+        "skill_2": 1.06,
+        "skill_3": 1.8
+      },
+      "3": {
+        "skill_1": 1.065,
+        "skill_2": 1.24,
+        "skill_3": 2.18
+      }
     }
   },
   "약지 점묘파 스튜던트 오티스": {
@@ -1050,7 +1064,12 @@
     "persona_key": "lcb_heathcliff",
     "sinner": "heathcliff",
     "unit_id": "lcb_heathcliff",
-    "note": "player unit (explicit mapping, generated)"
+    "note": "player unit (explicit mapping, generated); default_variant remember (plain set has no skill_1..3 gifs); skill_2/skill_3 x1.16/x1.19 to match idle figure height in the remember set",
+    "default_variant": "remember",
+    "state_scale": {
+      "skill_2": 1.16,
+      "skill_3": 1.19
+    }
   },
   "N사 작은 망치 히스클리프": {
     "persona_key": "n_little_hammer_heathcliff",
@@ -1086,7 +1105,10 @@
     "persona_key": "w_faust",
     "sinner": "faust",
     "unit_id": "w_faust",
-    "note": "player unit (explicit mapping, generated)"
+    "note": "player unit (explicit mapping, generated); skill_3 x1.28: robust body rule read the blurred/swipe frames small (figure height 0.78 of idle); remaining skill_1 mid blur is source art",
+    "state_scale": {
+      "skill_3": 1.28
+    }
   },
   "중지 작은 아우 싱클레어": {
     "persona_key": "middle_finger_little_sinclair",
