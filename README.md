@@ -218,3 +218,9 @@ godot --headless --path /절대/경로/limchess res://scripts/dev/autoplay_bot.t
 - 개발용 오버라이드: `--skin-all=<persona_key 또는 unit_id>` 또는 env `LIMCHESS_SKIN_ALL`, `--no-sprites`.
 - 포즈 보드(페르소나별 idle/move/hurt/guard/skill/dead 한 장): `xvfb-run -a -s "-screen 0 1280x720x24" godot --path . res://scripts/dev/screenshot_run.tscn -- --persona-shots --personas=liu6_gregor --out=/abs/dir --timeout=300`
 - 테스트: `godot --headless --path . res://scripts/dev/test_sprites.tscn` (에셋이 없으면 스킨 검사는 SKIP).
+- 스프라이트 동작 쇼케이스 영상(개발용, Movie Maker): 페르소나별 포즈 순회(Part 1) → 실제 `BattleBoard` 전투 1x(Part 2)를 녹화합니다. 복사본 저장소에서 실행하세요(`--write-movie`는 경로를 바꿀 수 있는 임시 폴더에 씁니다).
+  ```
+  xvfb-run -a -s "-screen 0 1280x720x24" godot --path <복사본> res://scripts/dev/sprite_video.tscn --write-movie <out>/raw.avi --fixed-fps 30 --quit-after 20000 -- --timeout=900
+  ffmpeg -y -i <out>/raw.avi -c:v libx264 -pix_fmt yuv420p -crf 20 -movflags +faststart <out>/sprite_test.mp4
+  ```
+  옵션(`--` 뒤): `--skill-speed=2.0`(스킬 재생 배속), `--parts=1` 또는 `--parts=2`(한쪽만), `--seed=N`(전투 시드).
