@@ -41,6 +41,7 @@ func _run() -> void:
 	_e12_death_and_reform()
 	_e13_determinism()
 	_engage_off_flag()
+	_e7_separation_info()
 	EventBus.exchange_resolved.disconnect(_on_exchange)
 	EventBus.unit_died.disconnect(_on_died)
 	print("== result: %d passed, %d failed" % [_passes, _fails])
@@ -114,13 +115,13 @@ func _e6_contact_geometry() -> void:
 	_run_for(b, 0.2)
 	var ua = p.a
 	var ub = p.b
-	var d := ua.position.distance_to(ub.position)
+	var d: float = ua.position.distance_to(ub.position)
 	check(absf(d - 64.0) <= 1.0, "진입 후 200 ms 시각 거리 64 ± 1 px (측정 %.2f)" % d)
 	check(b.engage.is_engaged(ua) and b.engage.is_engaged(ub), "진입 후 200 ms에도 교전 유지")
 	b.engage.dissolve_pair(p, &"end")
 	_run_for(b, 0.18)
-	var gap_a := ua.position.distance_to(b.grid.cell_to_world(ua.cell))
-	var gap_b := ub.position.distance_to(b.grid.cell_to_world(ub.cell))
+	var gap_a: float = ua.position.distance_to(b.grid.cell_to_world(ua.cell))
+	var gap_b: float = ub.position.distance_to(b.grid.cell_to_world(ub.cell))
 	check(gap_a < 0.5 and gap_b < 0.5, "해제 후 180 ms 안에 칸 중심으로 복귀 (오차 %.3f / %.3f px)" % [gap_a, gap_b])
 	check(b.engage.pairs.is_empty(), "복귀가 끝나면 쌍이 제거된다")
 	_free_board(b)
@@ -253,6 +254,9 @@ func _e12_death_and_reform() -> void:
 		if death_t >= 0.0 and float(b.elapsed) > death_t + 0.2:
 			pairs_after_death = b.engage.pairs.size()
 			break
+	if pairs_after_death < 0 and death_t >= 0.0:
+		# 1:1이면 사망 직후 전투가 끝나고(finish → cancel_all) 쌍이 비워진다.
+		pairs_after_death = b.engage.pairs.size()
 	check(death_t >= 0.0, "전투 중 사망 발생 (t=%.2f s)" % death_t)
 	check(ex_after_death == 0, "사망한 쪽이 낀 교환이 사망 후 추가로 일어나지 않음 (%d건)" % ex_after_death)
 	check(pairs_after_death == 0, "사망 0.2 s 뒤 쌍 0개 (%d)" % pairs_after_death)
@@ -317,3 +321,41 @@ func _engage_off_flag() -> void:
 	check(int(st["pairs_formed"]) == 0 and int(st["exchanges"]) == 0, "engage_off면 쌍·교환 0")
 	check(b.is_finished() or b.elapsed >= 9.9, "engage_off 전투도 정상 진행")
 	_free_board(b)
+
+
+# ---------------------------------------------------------------- E7 정보: 4v4 시각 간격 (CV-5 수용 기준의 사전 측정, 단언 없음)
+
+func _e7_separation_info() -> void:
+	print("[E7 정보: 4v4 시각 간격. MIN_SEP 56 px(쌍 사이 48 px), 단언 없이 수치만 보고]")
+	var ally4: Array = [_unit(REF_W[0], Vector2i(2, 0)), _unit(REF_W[1], Vector2i(2, 2)),
+		_unit(REF_W[2], Vector2i(1, 1)), _unit(REF_W[3], Vector2i(1, 3))]
+	var enemy4: Array = [_unit(REF_B[0], Vector2i(5, 0)), _unit(REF_B[1], Vector2i(5, 2)),
+		_unit(REF_B[2], Vector2i(6, 1)), _unit(REF_B[3], Vector2i(6, 3))]
+	var worst := 1.0e9
+	var viol := 0
+	var samples := 0
+	for s in 6:
+		seed(7700 + s)
+		var b := _board(ally4, enemy4, {})
+		_board_ref = b
+		var n := int(round(20.0 / STEP))
+		for i in n:
+			if not b.running:
+				break
+			b.step(STEP)
+			var live: Array = []
+			for u in b.units:
+				if is_instance_valid(u) and u.alive and not u.is_passing():
+					live.append(u)
+			for i1 in live.size():
+				for j1 in range(i1 + 1, live.size()):
+					var x = live[i1]
+					var y = live[j1]
+					var d: float = x.position.distance_to(y.position)
+					var partner: bool = b.engage != null and b.engage.partner_of(x) == y
+					samples += 1
+					worst = minf(worst, d)
+					if d < (48.0 if partner else 56.0):
+						viol += 1
+		_free_board(b)
+	print("  info  최소 간격 %.1f px, 위반 %d / 표본 %d (6 battles x 20 s)" % [worst, viol, samples])

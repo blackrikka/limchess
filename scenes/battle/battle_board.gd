@@ -199,7 +199,7 @@ func _on_speed_pressed(v: float) -> void:
 	_refresh_speed_buttons()
 
 
-## 일시정지 토글. 합(Clash) 중이면 슬로모션도 함께 멈추고 재개 시 복구한다.
+## 일시정지 토글. 합(Clash)은 비차단이므로 전장과 함께 멈춘다(CV-4).
 func toggle_pause() -> void:
 	if not running:
 		return
@@ -324,7 +324,7 @@ func _update_shake(delta: float) -> void:
 		position = _home + Vector2(randf_range(-a, a), randf_range(-a, a))
 
 
-## 전투 한 틱. delta는 Engine.time_scale이 적용된 실시간 델타(_process와 동일 의미).
+## 전투 한 틱. delta는 실시간 델타(_process가 넘기는 값, 헤드리스 하네스는 직접 넘긴다). 배속은 speed_scale로 곱한다.
 ## 헤드리스 봇/스모크 테스트는 이 함수를 직접 호출해 프레임 대기 없이 전투를 진행한다.
 func step(delta: float) -> void:
 	if not running or paused:
