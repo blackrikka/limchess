@@ -44,6 +44,8 @@ var running := false
 var paused := false
 var result_won := false
 var clash: ClashManager = null
+## 교전 관리자(CV-2): 쌍 짝짓기·교환 스케줄러. modifiers["engage_off"]면 쌍을 만들지 않는다(v2 기준선).
+var engage: EngageManager = null
 ## 디버그 훅: step()이 한 틱을 끝낼 때마다 호출된다(인자 없음). 불변식 검사용.
 var tick_hook: Callable = Callable()
 
@@ -86,6 +88,8 @@ func _exit_tree() -> void:
 	_unbind_events()
 	if clash != null and clash.active:
 		clash.cancel()
+	if engage != null:
+		engage.cancel_all()
 
 
 ## player_setup / enemy_setup: [{"unit_id","star","gifts","cell":Vector2i}, ...]
@@ -105,7 +109,10 @@ func start(player_setup: Array, enemy_setup: Array, modifiers_in: Dictionary) ->
 			u.add_sp(start_sp)
 	SynergyEffects.apply_battle_start(units, modifiers)
 	_bind_events()
-	_order_rng.seed = randi()
+	# 전투 시드 1회 추출(틱 순서 셔플과 교전 RNG가 함께 쓴다). 기존 _order_rng 시드 소비 순서와 같다.
+	var board_seed := randi()
+	_order_rng.seed = board_seed
+	engage.setup(self, hash([board_seed, 0xC1A5]))
 	elapsed = 0.0
 	_finished = false
 	paused = false
@@ -120,6 +127,9 @@ func _ensure_ready() -> void:
 		clash = ClashManager.new()
 		clash.board = self
 		add_child(clash)
+	if engage == null:
+		engage = EngageManager.new()
+		add_child(engage)
 	if _pop_view == null:
 		_pop_view = Node2D.new()
 		_pop_view.z_index = 100
@@ -194,8 +204,6 @@ func toggle_pause() -> void:
 	if not running:
 		return
 	paused = not paused
-	if clash != null and clash.active:
-		Engine.time_scale = 1.0 if paused else ClashManager.SLOWMO_SCALE
 
 
 func is_finished() -> bool:
@@ -223,6 +231,8 @@ func _refresh_speed_buttons() -> void:
 func _clear_units() -> void:
 	if clash != null and clash.active:
 		clash.cancel()
+	if engage != null:
+		engage.cancel_all()
 	_unbind_events()
 	for u in units:
 		if is_instance_valid(u):
@@ -319,20 +329,19 @@ func _update_shake(delta: float) -> void:
 func step(delta: float) -> void:
 	if not running or paused:
 		return
-	if clash != null and clash.active:
-		clash.process_clash(delta)
-		flush_effects()
-	else:
-		var dt := delta * speed_scale
-		elapsed += dt
-		for u in _tick_order():
-			if clash != null and clash.active:
-				break
-			if is_instance_valid(u) and u.alive:
-				u.tick(dt)
-		flush_effects()
-		tick_synergy(dt)
-		_check_end()
+	# 합(Clash)은 비차단이다(CV-4): 전장 틱을 멈추지 않는다. 교전(CV-2)은 유닛 tick 이전에 쌍을 구동한다.
+	var dt := delta * speed_scale
+	elapsed += dt
+	if clash != null:
+		clash.process(dt)
+	if engage != null:
+		engage.update(dt)
+	for u in _tick_order():
+		if is_instance_valid(u) and u.alive:
+			u.tick(dt)
+	flush_effects()
+	tick_synergy(dt)
+	_check_end()
 	if tick_hook.is_valid():
 		tick_hook.call()
 
@@ -421,6 +430,8 @@ func _finish(player_won: bool) -> void:
 	paused = false
 	if clash != null and clash.active:
 		clash.cancel()
+	if engage != null:
+		engage.cancel_all()
 	Engine.time_scale = 1.0
 	_banner.text = "승리 / VICTORY" if player_won else "패배 / DEFEAT"
 	_banner.add_theme_color_override("font_color", LimbusTheme.GOLD if player_won else LimbusTheme.CRIMSON)
@@ -743,19 +754,6 @@ func _draw() -> void:
 	draw_string(fnt, Vector2(12, -18), "ALLY  아군", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, LimbusTheme.GOLD)
 	draw_string(fnt, Vector2(w - 212, -18), "ENEMY  적", HORIZONTAL_ALIGNMENT_RIGHT, 200.0, 14, LimbusTheme.CRIMSON)
 
-	# 합 번개
-	if clash != null and clash.active and is_instance_valid(clash.unit_a) and is_instance_valid(clash.unit_b):
-		var pa: Vector2 = clash.unit_a.position
-		var pb: Vector2 = clash.unit_b.position
-		var pts := PackedVector2Array()
-		var steps := 8
-		for i in range(steps + 1):
-			var p := pa.lerp(pb, float(i) / float(steps))
-			if i > 0 and i < steps:
-				p += Vector2(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0))
-			pts.append(p)
-		draw_polyline(pts, LimbusTheme.GOLD, 3.0)
-		draw_polyline(pts, Color(1, 1, 1, 0.6), 1.0)
 
 ## 데미지 팝업 드로잉(_pop_view의 draw 신호에서 호출). cv는 팝업 노드이므로 그리기도 cv에 한다.
 func _draw_popups(cv: CanvasItem) -> void:
