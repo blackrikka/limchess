@@ -161,6 +161,31 @@ static func get_scale_for_height(unit_id: String, target_px: float, star: int = 
 	return target_px / ref
 
 
+## Per-frame scale for the uniform body size (importer frame_scales). Multiply the target-height base
+## (get_scale_for_height) by this. The source is the state's own set, so a variant's borrowed state keeps
+## the plain set's measurement. 1.0 when the state has no per-frame data.
+static func get_frame_scale(unit_id: String, anim: String, frame: int, star: int = 1, variant: String = "") -> float:
+	var src := _anim_source(unit_id, anim, star, variant)
+	if src.is_empty():
+		return 1.0
+	var st: Dictionary = (src["states"] as Dictionary)[src["state"]]
+	var ks: Array = st.get("frame_scales", [])
+	if ks.is_empty():
+		return float(st.get("figure_scale", 1.0))
+	return float(ks[clampi(frame, 0, ks.size() - 1)])
+
+
+## Complete node scale for one frame so the body is `target_px` tall: target / reference body x frame scale.
+static func get_frame_scale_px(unit_id: String, anim: String, frame: int, target_px: float, star: int = 1, variant: String = "") -> float:
+	var src := _anim_source(unit_id, anim, star, variant)
+	if src.is_empty():
+		return 1.0
+	var ref := float(_read_dir_meta(String(src["dir"])).get("scale_ref_height", 0.0))
+	if ref <= 0.0:
+		return 1.0
+	return target_px / ref * get_frame_scale(unit_id, anim, frame, star, variant)
+
+
 ## Per-state figure scale (importer): multiply the idle scale by this so the character in the
 ## state is as tall as the idle character. 1.0 when the state has no figure measurement.
 static func get_figure_scale(unit_id: String, anim: String, star: int = 1, variant: String = "") -> float:

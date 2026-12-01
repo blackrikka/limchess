@@ -743,8 +743,8 @@ func _test_skin_states() -> void:
 	var u := _make_skin_unit(0)
 	check(u.has_skin_sprite() and u.sprite is AnimatedSprite2D, "skinned unit builds an AnimatedSprite2D")
 	check(u.sprite.animation == "idle", "skinned unit starts in idle")
-	check(is_equal_approx(u.sprite.scale.x, SpriteLibrary.get_scale_for_height(Unit.SKIN_OVERRIDE_KEY, Unit.SKIN_HEIGHT_PX)),
-		"skin scale matches the target idle height")
+	check(is_equal_approx(u.sprite.scale.x, SpriteLibrary.get_frame_scale_px(Unit.SKIN_OVERRIDE_KEY, "idle", 0, Unit.SKIN_HEIGHT_PX)),
+		"skin scale matches the uniform-body frame scale (idle frame 0)")
 	check(not u.sprite.flip_h, "ally sprite is not mirrored")
 	var e := _make_skin_unit(1)
 	check(e.sprite.flip_h, "enemy sprite is mirrored")

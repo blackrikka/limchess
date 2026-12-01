@@ -165,8 +165,8 @@ func _test_facing_and_scale() -> void:
 	v.set_facing(true)
 	_check(is_equal_approx(v.anim_node().offset.x, off_r.x), "facing back restores the offset")
 	v.set_target_height(150.0)
-	var want := SpriteLibrary.get_scale_for_height(SKIN, 150.0, 1)
-	_check(is_equal_approx(v.anim_node().scale.x, want), "idle height target maps to the library scale")
+	var want := SpriteLibrary.get_frame_scale_px(SKIN, "idle", 0, 150.0, 1)
+	_check(is_equal_approx(v.anim_node().scale.x, want), "idle frame 0 maps to the uniform-body frame scale")
 	# 폼: 별 2는 폼 II, 별 3은 폼 III를 쓴다(스킨 키는 gregor_priest).
 	for st in [1, 2, 3]:
 		var pv := _make_view("gregor_priest", st, true)

@@ -422,7 +422,13 @@ FIG_LUM_MAX = 150
 # Per-state figure scale is clamped. Upscaling also enlarges the skill effects drawn in the same
 # gif (the effect canvas cannot be split from the figure), so the cap limits that side effect.
 # Persona packs whose skill canvas needs more than FIG_SCALE_MAX keep a smaller figure (documented).
-FIG_SCALE_MIN, FIG_SCALE_MAX = 0.5, 2.0
+# Body height (uniform character size): per frame, the body is the rows whose mask count is at least
+# BODY_ROW_FRAC of the widest row (thin weapons, sparse effects and stray pixels drop out). Per-frame
+# body heights are median-filtered over BODY_WINDOW frames and used for runtime scaling, so the body
+# keeps the same on-screen height in every state (SpriteLibrary.get_frame_scale_px).
+BODY_ROW_FRAC = 0.10
+BODY_WINDOW = 5
+BODY_MIN_FRAC = 0.2     # never scale a frame by more than 5x (body_px >= ref / 5)
 NO_FIGURE_SCALE = {"dead"}  # states whose figure height is not a scale cue
 
 
@@ -462,6 +468,36 @@ def common_word_prefix(names: list[str]) -> str:
     if "_" not in cp:
         return ""
     return cp[: cp.rfind("_") + 1]
+
+
+def body_height(im: Image.Image):
+    """Body height (stored px) of one RGBA frame from the rows that are wide enough, or None."""
+    a = np.asarray(im, dtype=np.int32)
+    r, g, b, al = a[..., 0], a[..., 1], a[..., 2], a[..., 3]
+    opaque = al >= FIG_ALPHA
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    lum = (r * 299 + g * 587 + b * 114) // 1000
+    dark = opaque & ((mx - mn) < FIG_SAT_MAX) & (lum < FIG_LUM_MAX)
+    mask = dark if int(dark.sum()) >= FIG_MIN_PIXELS else opaque
+    rows = mask.sum(axis=1)
+    if rows.size == 0 or int(rows.max()) == 0:
+        return None
+    thr = max(3, BODY_ROW_FRAC * float(rows.max()))
+    idx = np.nonzero(rows >= thr)[0]
+    if idx.size == 0:
+        return None
+    return float(idx.max() + 1 - idx.min())
+
+
+def median_filter(vals: list, window: int = BODY_WINDOW) -> list:
+    n = len(vals)
+    h = window // 2
+    out = []
+    for i in range(n):
+        seg = sorted(vals[max(0, i - h): min(n, i + h + 1)])
+        out.append(seg[len(seg) // 2])
+    return out
 
 
 def choose_files(pdir: Path) -> dict:
@@ -604,6 +640,10 @@ def write_set(out_root: Path, base: str, forms: dict, cache: dict, scale: float,
                 rel = f"{logical}/{logical}_{i:03d}.png"
                 im.save(out_dir / rel, optimize=True)
                 rels.append(rel)
+            # Body heights per frame (robust to weapons / effects). Missing frames take the median.
+            bh = [body_height(c) for c in cropped]
+            valid = [v for v in bh if v is not None]
+            bh = [(float(np.median(valid)) if v is None else v) for v in bh] if valid else []
             # Feet anchor = the character's feet (not the canvas bottom): median over frames of
             # the figure's bottom row and center column. Effects in skill canvases do not move it.
             figs = [fg for fg in (figure_bounds(c) for c in cropped) if fg is not None]
@@ -636,20 +676,39 @@ def write_set(out_root: Path, base: str, forms: dict, cache: dict, scale: float,
                 entry["inherited_from_form"] = min_form
             if logical in HIT_STATES:
                 entry["hit_frames"] = hit_frames(cropped)
+            entry["body_px"] = [round(v, 2) for v in bh]
             states[logical] = entry
             if logical == "idle":
                 ref_height = entry.get("figure_height") or cropped[0].size[1]
-        own_ref[f] = float(ref_height)
-        ref = float((ref_by_form or {}).get(f) or ref_height)
-        # Per-state figure scale: multiply the idle scale by this so the figure is idle-sized.
+        # Reference body height: the idle body (median), else the median of any state with body data.
+        idle_body = states["idle"]["body_px"] if "idle" in states and states["idle"]["body_px"] else []
+        pool = idle_body or [v for e in states.values() for v in e["body_px"]]
+        ref_body = float(np.median(pool)) if pool else float(ref_height or 1.0)
+        own_ref[f] = ref_body
+        floor = ref_body * BODY_MIN_FRAC
+        # Manual correction: figure_height_px = the true idle body height (stored px) when the heuristic is
+        # off by a constant factor for this persona (bright outfits, tall hats, hoods, wide capes).
+        fix = 1.0
+        if info.get("figure_height_px") and ref_body > 0.0 and base == key:
+            fix = float(info["figure_height_px"]) / ref_body
+            print(f"  figure_height_px override: measured idle body {ref_body:.1f}px -> {info['figure_height_px']}px (x{fix:.3f})")
         for st_name, entry in states.items():
-            fh = float(entry.get("figure_height") or 0.0)
-            # A lying (dead) figure is not as tall as a standing one: its height says nothing about scale.
-            if ref and fh > 0.0 and st_name not in NO_FIGURE_SCALE:
-                fs = min(max(ref / fh, FIG_SCALE_MIN), FIG_SCALE_MAX)
+            raw = [v * fix for v in entry["body_px"]]
+            if st_name in NO_FIGURE_SCALE:
+                # A lying figure's height says nothing about body size: keep the idle scale (documented).
+                entry["frame_body_px"] = [round(ref_body * fix, 2)] * len(entry["frames"])
+                entry["frame_scales"] = [1.0] * len(entry["frames"])
+                entry["body_px"] = [round(v, 2) for v in raw]
+            elif raw:
+                smooth = median_filter(raw)
+                entry["frame_body_px"] = [round(max(v, floor * fix), 2) for v in smooth]
+                entry["frame_scales"] = [round(ref_body * fix / v, 4) for v in entry["frame_body_px"]]
+                entry["body_px"] = [round(v, 2) for v in raw]
             else:
-                fs = 1.0
-            entry["figure_scale"] = round(fs, 4)
+                entry["frame_body_px"] = [round(ref_body * fix, 2)] * len(entry["frames"])
+                entry["frame_scales"] = [1.0] * len(entry["frames"])
+            entry["figure_scale"] = round(float(np.median(entry["frame_scales"])), 4)
+        ref_height = ref_body * fix
         missing = [s for s in EXPECTED_STATES if s not in states]
         inherited_list = sorted(s for s, e in states.items() if e.get("inherited_from_form"))
         meta = {
@@ -665,7 +724,7 @@ def write_set(out_root: Path, base: str, forms: dict, cache: dict, scale: float,
             "note": info.get("note", ""),
             "scale": round(scale, 6),
             "max_side": max_side,
-            "scale_ref_height": ref,
+            "scale_ref_height": ref_height,
             "anchor": {
                 "convention": "figure_feet",
                 "detail": "offset = -(figure median center x, figure 99.5th-percentile bottom row) in stored px; the character's feet sit at the unit feet point. figure = [l, t, r, b] of the character relative to that anchor. figure_scale multiplies the idle scale so the figure height matches idle.",

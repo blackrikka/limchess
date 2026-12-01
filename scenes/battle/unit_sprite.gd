@@ -74,6 +74,7 @@ func setup(skin_id: String, star_level: int, right: bool, height_px: float) -> b
 	_anim.sprite_frames = sf
 	_anim.centered = false
 	_anim.animation_finished.connect(_on_anim_finished)
+	_anim.frame_changed.connect(_apply_frame_scale)
 	add_child(_anim)
 	for a in SpriteLibrary.ANIM_NAMES:
 		_offsets[StringName(a)] = SpriteLibrary.get_offset(skin_id, a, star)
@@ -312,6 +313,7 @@ func freeze_at(frame_idx: int) -> void:
 	_anim.frame = clampi(frame_idx, 0, maxi(0, _anim.sprite_frames.get_frame_count(_anim.animation) - 1))
 	_anim.frame_progress = 0.0
 	_anim.pause()
+	_apply_frame_scale()
 
 
 ## 매 프레임 소유자가 호출한다. 타이머(피격·잠금), 배속, 흰색 플래시, 돌진, 히트 신호를 갱신한다.
@@ -365,10 +367,16 @@ func _offset_for(anim: StringName) -> Vector2:
 
 
 ## 상태 배율을 적용한다(대기 배율 × 상태 figure_scale).
-func _apply_scale(anim: StringName) -> void:
+func _apply_scale(_anim_name_unused: StringName) -> void:
+	_apply_frame_scale()
+
+
+## 프레임마다 크기를 맞춘다: 몸 높이가 target_height로 일정하도록 프레임별 배율(임포터 frame_scales)을 곱한다.
+## 노드 원점은 발이므로 배율을 바꿔도 발 위치는 그대로다.
+func _apply_frame_scale() -> void:
 	if _anim == null:
 		return
-	var sc := SpriteLibrary.get_state_scale(unit_id, String(anim), target_height, star)
+	var sc := SpriteLibrary.get_frame_scale_px(unit_id, String(_anim.animation), _anim.frame, target_height, star)
 	_anim.scale = Vector2(sc, sc)
 
 

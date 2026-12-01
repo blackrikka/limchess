@@ -105,36 +105,43 @@ python3 -I tools/import_sprites.py --src <폴더> --contact-sheets <시트 저�
 
 `skins.json`은 `{ "unit_id": "persona_key" }` 형태이며, `unit_id`가 있는 항목으로만 만들어집니다.
 
-## 현재 매핑 (persona 33종: 그레고르 17 + 돈키호테 16)
+## 현재 매핑 (persona 49종: 그레고르 17 + 돈키호테 16 + 로쟈 16)
 
-`tools/persona_map.json`이 기준입니다. 역할과 스탯은 `resources/data/persona_units.gd` 표가 기준입니다. 이 표는 두 파일에서 만든 요약입니다.
-
-- 플레이어 유닛 7종: 그레고르 5 (`lcb_gregor`, `zwei_gregor`, `edgar_heir_gregor`, `liu_gregor`, `gregor_priest`), 돈키호테 2 (`lcb_donquixote`, `w_donquixote`). 상점에 들어갑니다.
-- 적 전용 26종 (`monster_<persona_key>`): 상점 제외, `sinner_id` -1. 일반 14 / 엘리트 12 (그레고르 7/5, 돈키호테 7/7).
+`tools/persona_map.json`이 기준이고, 역할·스탯·스킬은 `resources/data/persona_units.gd`가 기준입니다. 플레이어 9종(그레고르 5, 돈키호테 2, 로쟈 2) + 적 전용 40종(일반 22 / 엘리트 18). 여러 팩에 나뉜 persona(`라만차랜드 공주 로쟈`: z41+z42, `약지 야수파 도슨트 로쟈`: z47+z48)는 한 행으로 병합됩니다.
 
 | 폴더 이름 | persona_key | unit_id | 구분 | 변형 | 메모 |
 |---|---|---|---|---|---|
 | 에드가 가문 승계자 그레고르 | `edgar_heir_gregor` | `edgar_heir_gregor` | 플레이어 |  | player unit (WUTHERING 4-cost, SINKING, range 2) |
 | 라만차랜드 신부 그레고르 | `lamancha_priest_gregor` | `gregor_priest` | 플레이어 |  | player unit (existing); 3 forms: I (no prefix), II_ (star 2), III_ (star 3) |
+| 라만차랜드 공주 로쟈 | `lamancha_princess_rodion` | `roja_princess` | 플레이어 |  | player unit (existing roja_princess); SPLIT PACK z41 + z42 (merged by the importer); 3 forms |
 | LCB 수감자 돈키호테 | `lcb_donquixote` | `lcb_donquixote` | 플레이어 |  | player unit (existing lcb_donquixote, BLEED); pack has AF_2025 duplicates and Old_Idle_Sprite (ignored) |
 | LCB 수감자 그레고르 | `lcb_gregor` | `lcb_gregor` | 플레이어 |  | player unit (LCB 1-cost, RUPTURE) |
+| 남부 리우 협회 4과 부장 로쟈 | `liu4_rodion` | `liu_roja` | 플레이어 |  | player unit (existing liu_roja) |
 | 남부 리우 협회 6과 그레고르 | `liu6_gregor` | `liu_gregor` | 플레이어 |  | player unit (existing) |
 | W사 3등급 정리 요원 돈키호테 | `w_cleaner_donquixote` | `w_donquixote` | 플레이어 |  | player unit (existing w_donquixote, CHARGE) |
 | 남부 츠바이 협회 4과 그레고르 | `zwei4_gregor` | `zwei_gregor` | 플레이어 |  | player unit (ZWEI 3-cost, TREMOR) |
+| 오트쿠튀르 수선실 로쟈 | `couture_repair_rodion` | `monster_couture_repair_rodion` | 적 전용 일반 |  | enemy-only normal (POISE) |
+| 남부 디에치 협회 4과 로쟈 | `dh4_rodion` | `monster_dh4_rodion` | 적 전용 일반 |  | enemy-only normal (SINKING) |
 | 동부 섕크 협회 3과 돈키호테 | `east_shank3_donquixote` | `monster_east_shank3_donquixote` | 적 전용 일반 |  | enemy-only normal (SINKING) |
 | 불주먹 사무소 생존자 그레고르 | `firefist_survivor_gregor` | `monster_firefist_survivor_gregor` | 적 전용 일반 |  | enemy-only normal (BURN); has Skill3_Sprite pose |
 | G사 일등대리 그레고르 | `g_chief_gregor` | `monster_g_chief_gregor` | 적 전용 일반 |  | enemy-only normal |
 | 검계 살수 돈키호테 | `gumgye_salsu_donquixote` | `monster_gumgye_salsu_donquixote` | 적 전용 일반 |  | enemy-only normal (POISE); z18 pack |
 | 흑수 - 미 돈키호테 | `heuksu_mi_donquixote` | `monster_heuksu_mi_donquixote` | 적 전용 일반 |  | enemy-only normal (RUPTURE, HEUKSU flavour); plain full set |
+| 흑수 - 사 로쟈 | `heuksu_sa_rodion` | `monster_heuksu_sa_rodion` | 적 전용 일반 |  | enemy-only normal (BLEED, HEUKSU flavour) |
 | 흑운회 부조장 그레고르 | `heukunhoe_vice_gregor` | `monster_heukunhoe_vice_gregor` | 적 전용 일반 |  | enemy-only normal; folder was announced as 흑흑운회 부조장; actual name 흑운회 부조장 그레고르 |
+| LCCB 대리 로쟈 | `lccb_deputy_rodion` | `monster_lccb_deputy_rodion` | 적 전용 일반 |  | enemy-only normal (RUPTURE); no Evade sprite |
 | 중지 작은 아우 돈키호테 | `middle_finger_donquixote` | `monster_middle_finger_donquixote` | 적 전용 일반 |  | enemy-only normal (BURN); plain full set |
 | N사 중간 망치 돈키호테 | `n_hammer_donquixote` | `monster_n_hammer_donquixote` | 적 전용 일반 |  | enemy-only normal (TREMOR); skill files Skill1.gif (no underscore); no Evade sprite |
+| N사 중간 망치 로쟈 | `n_hammer_rodion` | `monster_n_hammer_rodion` | 적 전용 일반 |  | enemy-only normal (TREMOR); no Evade sprite |
 | 장미스패너 공방 해결사 그레고르 | `rose_spanner_fixer_gregor` | `monster_rose_spanner_fixer_gregor` | 적 전용 일반 |  | enemy-only normal; no Evade sprite |
 | 료.고.파. 조수 그레고르 | `ryogopa_assistant_gregor` | `monster_ryogopa_assistant_gregor` | 적 전용 일반 |  | enemy-only normal |
-| T사 3등급 징수직 직원 돈키호테 | `t_collector_donquixote` | `monster_t_collector_donquixote` | 적 전용 일반 | 별 2,3성 변형 masked | enemy-only normal (CHARGE); Masked_ set used at star 2+; Special_Guard gif |
+| T사 2등급 징수직 직원 로쟈 | `t_collector2_rodion` | `monster_t_collector2_rodion` | 적 전용 일반 |  | enemy-only normal (BLEED) |
+| T사 3등급 징수직 직원 돈키호테 | `t_collector_donquixote` | `monster_t_collector_donquixote` | 적 전용 일반 | 별 2성 이상 masked | enemy-only normal (CHARGE); Masked_ set used at star 2+; Special_Guard gif |
 | 오트쿠튀르 르루주 B2F 타래둥지 그레고르 | `tarae_nest_b2f_gregor` | `monster_tarae_nest_b2f_gregor` | 적 전용 일반 |  | enemy-only normal; no Skill_*.gif; no Evade skill |
 | 쌍갈고리 해적단 부선장 그레고르 | `twin_hook_pirate_vice_gregor` | `monster_twin_hook_pirate_vice_gregor` | 적 전용 일반 |  | enemy-only normal (BLEED) |
+| 흑운회 와카슈 로쟈 | `wakashu_rodion` | `monster_wakashu_rodion` | 적 전용 일반 |  | enemy-only normal (BLEED, HEUKSU flavour) |
 | 쐐기 사무소 해결사 돈키호테 | `wedge_office_donquixote` | `monster_wedge_office_donquixote` | 적 전용 일반 |  | enemy-only normal (POISE); no Skill_3 (falls back to skill_2); Idle_2_Sprite pose |
+| 북부 제뱌찌 협회 3과 로쟈 | `zebazzi3_rodion` | `monster_zebazzi3_rodion` | 적 전용 일반 |  | enemy-only normal (BURN) |
 | 오트쿠튀르 르누아르 브랜드 매니저 돈키호테 | `couture_renoir_donquixote` | `monster_couture_renoir_donquixote` | 적 전용 엘리트 |  | enemy-only elite (BLEED); plain full set |
 | 새벽 사무소 대표 그레고르 | `dawn_office_head_gregor` | `monster_dawn_office_head_gregor` | 적 전용 엘리트 |  | enemy-only elite (RUPTURE); has Counter.gif |
 | 검지 대행자 - 개화 E.G.O 대행 돈키호테 | `gumji_proxy_donquixote` | `monster_gumji_proxy_donquixote` | 적 전용 엘리트 | 기본 변형 procuration | enemy-only elite (SINKING); plain set lacks Skill_3, default is the Procuration_ set |
@@ -144,9 +151,15 @@ python3 -I tools/import_sprites.py --src <폴더> --contact-sheets <시트 저�
 | 로보토미 E.G.O 램프 그레고르 | `lobotomy_lamp_ego_gregor` | `monster_lobotomy_lamp_ego_gregor` | 적 전용 엘리트 |  | enemy-only elite (TREMOR) |
 | 로보토미 E.G.O 초롱 돈키호테 | `lobotomy_lantern_donquixote` | `monster_lobotomy_lantern_donquixote` | 적 전용 엘리트 |  | enemy-only elite (TREMOR); plain full set |
 | 로보토미 E.G.O 사랑과 증오의 이름으로 돈키호테 | `lobotomy_love_hate_donquixote` | `monster_lobotomy_love_hate_donquixote` | 적 전용 엘리트 |  | enemy-only elite (RUPTURE, strongest); Skill_3-2 part; Reversed_ alternate set |
+| 로보토미 E.G.O 눈물로 벼려낸 검 로쟈 | `lobotomy_tears_sword_rodion` | `monster_lobotomy_tears_sword_rodion` | 적 전용 엘리트 |  | enemy-only elite (RUPTURE); despair variant = alternate idle only (Idle_Animation_Despair / Idle_Sprite_Despair) |
 | 밤의 송곳 카피타노 그레고르 | `night_awl_capitano_gregor` | `monster_night_awl_capitano_gregor` | 적 전용 엘리트 |  | enemy-only elite (CHARGE) |
+| R사 제 4무리 순록팀 로쟈 | `reindeer4_rodion` | `monster_reindeer4_rodion` | 적 전용 엘리트 | 별 2성 이상 helmet | enemy-only elite (CHARGE); Helmet_ set at star 2+ |
+| 장미스패너 공방 대표 로쟈 | `rose_spanner_head_rodion` | `monster_rose_spanner_head_rodion` | 적 전용 엘리트 |  | enemy-only elite (CHARGE); no Evade sprite |
 | 남부 섕크 협회 5과 부장 돈키호테 | `south_shank5_donquixote` | `monster_south_shank5_donquixote` | 적 전용 엘리트 |  | enemy-only elite (RUPTURE) |
 | 남부 시 협회 5과 부장 돈키호테 | `south_si5_donquixote` | `monster_south_si5_donquixote` | 적 전용 엘리트 |  | enemy-only elite (BURN) |
+| 거미집 엄지 아비 로쟈 | `spider_thumb_rodion` | `monster_spider_thumb_rodion` | 적 전용 엘리트 |  | enemy-only elite (SINKING); every file has the same long English prefix (stripped by the importer) |
+| 약지 야수파 도슨트 로쟈 | `yakji_docent_rodion` | `monster_yakji_docent_rodion` | 적 전용 엘리트 |  | enemy-only elite (BLEED); SPLIT PACK z47 + z48 (merged); Masked_ set; Critique gifs; Mask_on |
+| 남부 츠바이 협회 5과 로쟈 | `zwei5_rodion` | `monster_zwei5_rodion` | 적 전용 엘리트 |  | enemy-only elite (TREMOR) |
 
 ## 출력 구조
 
@@ -225,6 +238,24 @@ assets/sprites/
 - 루프: `idle`, `move`. 나머지는 1회 재생.
 - 폴백: `move`/`hurt`/`guard` -> idle, `evade` -> guard -> idle, `dead` -> hurt -> idle, `special_guard` -> guard -> idle, `skill_1` -> idle, `skill_2` -> idle, `skill_3` -> skill_2 -> idle (스킬 3이 없는 쐐기 사무소 해결사), `skill_N_enhanced` -> `skill_N` -> idle, `skillN_pose`/`skill3_pose` -> idle, `counter` -> skill_1 -> idle, `counter_pose` -> counter. `skill_3b`와 `idle2_pose`는 폴백이 없습니다 (있을 때만 재생). 스킬이 없을 때 절차적 돌진 등은 `has_real_state`로 판단하세요.
 - 프레임 시간은 `durations_ms`를 쓰며, 애니메이션 속도 1000fps에 프레임 배율로 넣어 재생 시간이 ms와 같게 맞춰져 있습니다.
+
+## 여러 팩에 나뉜 persona (병합)
+
+같은 persona 폴더 이름이 여러 zip에 있으면 **합칩니다**: 파일 목록의 합집합입니다. 같은 파일명이 두 곳에 있고 내용이 다르면 큰 파일을 쓰고 `conflict`로 보고합니다. 팩이 다른 실행에 들어와도 됩니다: `tools/ingest_uploads.py`가 각 zip의 persona 폴더를 `assets/sprite_parts/<zip 이름>/<persona 폴더>/`에 보관하므로 다음 실행에서 함께 합쳐집니다 (`assets/sprite_parts/`는 gitignore).
+
+## 균일 캐릭터 크기 (uniform body size)
+
+- **목표**: 모든 persona의 idle 몸 높이는 `Unit.SKIN_HEIGHT_PX`(120 px)입니다. 모든 상태와 프레임에서도 같은 몸 높이를 유지하도록 프레임별 배율을 씁니다.
+- **몸 높이 측정**(임포터 `body_height`): 어두운 저채도 마스크(없으면 불투명 픽셀)에서 **가장 넓은 행의 10% 이상인 행**만 씁니다. 얇은 무기·효과·흩어진 픽셀은 빠집니다. 프레임마다 측정하고, 5프레임 중앙값 필터로 떨림을 줄여 `frame_body_px`로 저장합니다 (`body_px`는 원시 측정값).
+- **프레임 배율**: `frame_scales[i] = ref / frame_body_px[i]` (`ref` = 같은 세트의 idle 몸 높이 중앙값, `scale_ref_height`). 런타임 노드 배율은 `target / ref × frame_scales[i]`이고 (`SpriteLibrary.get_frame_scale_px`), `UnitSprite`가 프레임이 바뀔 때마다 적용합니다. 노드 원점이 발이라 배율을 바꿔도 발 위치는 그대로입니다.
+- **상한**: 배율 제한은 0.5~2.0에서 **최대 5배**(몸 높이 하한 = ref/5)로 넓혔습니다. 스킬 gif가 캐릭터를 작게 그린 경우(예: 라만차랜드 신부 약 1/4)를 맞추기 위함입니다. 이펙트는 그만큼 커질 수 있습니다 (의도된 결과). 텍스처 자체는 저장 크기(최장변 512)를 넘기지 않습니다. 배율은 런타임에 곱하므로 베이크된 큰 텍스처는 만들지 않습니다.
+- **누운 자세(`dead`)**: 몸 높이를 맞출 수 없으므로 idle 배율을 그대로 씁니다.
+- **변형·폼**: 변형(`__masked` 등)과 폼(II/III)은 각자 idle 몸 높이를 기준으로 맞춥니다 (각 세트의 `scale_ref_height`). 변형 상태가 없으면 평범한 세트의 상태와 그 기준을 씁니다.
+- **수동 보정** `figure_height_px` (`persona_map.json`): 측정이 체계적으로 빗나가는 persona(밝은 의상, 높은 모자, 두건, 넓은 망토)에서, 실제 idle 몸 높이(저장 px)를 적으면 모든 프레임을 같은 비율로 보정합니다. 저장 px는 임포터 로그의 `measured idle body` 값과 같은 단위입니다.
+
+검증:
+- `python3 -I scripts/dev/sprite_size_measure.py [--csv f] [--sheet png]`: PNG를 알파 기반으로 **독립 측정**하고 렌더 높이(`target/ref × frame_scales`)를 계산합니다. idle ±5 %, 상태 ±8 %, 스킬 ±12 % 밖은 이상치로 보고합니다. 알파 측정은 스킬 이펙트의 넓은 행을 몸으로 세므로 스킬 프레임은 과대 판정될 수 있습니다 (보고서 참고).
+- `scripts/dev/test_sprite_size.tscn`(헤드리스): 메타 값과 런타임 배율의 배선 검사입니다. 임포터와 같은 몸 측정값을 쓰므로 측정 자체가 맞는지는 검사하지 않습니다 (그건 위 독립 측정의 몫).
 
 ## 새 persona 추가 (한 행 작업)
 
